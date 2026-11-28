@@ -838,6 +838,79 @@ final class ItineraryMapCameraTests: XCTestCase {
         XCTAssertEqual(ItineraryMapCamera.stackGroups(points: [(60.0, 10.0), (60.0, 10.0004)]), [[0], [1]])
     }
 
+    func testCountZoomFitsItsMembersCentredOnThem() {
+        // 數字的位置是平均，拉近要以範圍中心為準：三張擠在西邊、一張在東邊。
+        let points: [(latitude: Double, longitude: Double)] = [
+            (35.60, 139.60), (35.601, 139.601), (35.602, 139.602), (35.70, 139.80),
+        ]
+        let region = ItineraryMapCamera.countZoomRegion(fitting: points)
+        XCTAssertEqual(region?.latitude ?? 0, 35.65, accuracy: 1e-9)
+        XCTAssertEqual(region?.longitude ?? 0, 139.70, accuracy: 1e-9)
+        XCTAssertEqual(region?.latitudeDelta ?? 0, 0.10 * ItineraryMapCamera.padding, accuracy: 1e-9)
+        XCTAssertEqual(region?.longitudeDelta ?? 0, 0.20 * ItineraryMapCamera.padding, accuracy: 1e-9)
+        for point in points {
+            let window = ItineraryMapWindow(
+                latitude: region!.latitude,
+                longitude: region!.longitude,
+                latitudeDelta: region!.latitudeDelta,
+                longitudeDelta: region!.longitudeDelta
+            )
+            XCTAssertTrue(window.contains(latitude: point.latitude, longitude: point.longitude, pad: 0))
+        }
+        XCTAssertNil(ItineraryMapCamera.countZoomRegion(fitting: []))
+    }
+
+    func testCountAtOneSpotZoomsToStreetSoPinsFanOut() {
+        let same: [(latitude: Double, longitude: Double)] = [(35.6698, 139.7035), (35.6698, 139.7035), (35.66981, 139.70351)]
+        let region = ItineraryMapCamera.countZoomRegion(fitting: same)
+        XCTAssertEqual(region?.latitudeDelta, ItineraryMapCamera.focusLatitudeDelta)
+        XCTAssertEqual(region?.longitudeDelta, ItineraryMapCamera.focusLatitudeDelta)
+        XCTAssertEqual(region?.latitude ?? 0, 35.669805, accuracy: 1e-9)
+        XCTAssertFalse(ItineraryMapCamera.clustersPins(latitudeDelta: region?.latitudeDelta ?? 1))
+    }
+
+    func testSelectionSyncOnlySelectsPinsWellInsideTheMap() {
+        let bounds = CGRect(x: 0, y: 0, width: 800, height: 500)
+        XCTAssertTrue(ItineraryMapCamera.canSelectWithoutScrolling(pinAt: CGPoint(x: 400, y: 250), in: bounds))
+        // 拖走後選到的那張在畫面外：不選，免得地圖被拉回去。
+        XCTAssertFalse(ItineraryMapCamera.canSelectWithoutScrolling(pinAt: CGPoint(x: -300, y: 250), in: bounds))
+        XCTAssertFalse(ItineraryMapCamera.canSelectWithoutScrolling(pinAt: CGPoint(x: 400, y: 900), in: bounds))
+        // 貼著邊，開氣泡也會捲動：先不選。
+        XCTAssertFalse(ItineraryMapCamera.canSelectWithoutScrolling(pinAt: CGPoint(x: 795, y: 250), in: bounds))
+        XCTAssertFalse(ItineraryMapCamera.canSelectWithoutScrolling(pinAt: CGPoint(x: 400, y: 10), in: bounds))
+        XCTAssertTrue(ItineraryMapCamera.canSelectWithoutScrolling(pinAt: CGPoint(x: 60, y: 60), in: bounds))
+        XCTAssertFalse(ItineraryMapCamera.canSelectWithoutScrolling(pinAt: CGPoint(x: CGFloat.nan, y: 60), in: bounds))
+        XCTAssertFalse(ItineraryMapCamera.canSelectWithoutScrolling(pinAt: CGPoint(x: 10, y: 10), in: .zero))
+        // 很小的地圖邊界跟著縮，正中間仍選得到。
+        XCTAssertTrue(ItineraryMapCamera.canSelectWithoutScrolling(
+            pinAt: CGPoint(x: 60, y: 40),
+            in: CGRect(x: 0, y: 0, width: 120, height: 80)
+        ))
+    }
+
+    func testDoubleClickOnMapPicksPinCountOrMapZoom() {
+        let id = UUID()
+        XCTAssertEqual(ItineraryMapDoubleClick.resolve(hit: .pin(id), insideCountZoom: false), .revealPin(id))
+        XCTAssertEqual(ItineraryMapDoubleClick.resolve(hit: .count, insideCountZoom: false), .zoomCount)
+        XCTAssertEqual(ItineraryMapDoubleClick.resolve(hit: .empty, insideCountZoom: false), .mapZoom)
+        // 點數字後拉近中的第二下：拆開後游標下剛好有一張，也不算雙擊那一張。
+        XCTAssertEqual(ItineraryMapDoubleClick.resolve(hit: .pin(id), insideCountZoom: true), .continueCountZoom)
+        XCTAssertEqual(ItineraryMapDoubleClick.resolve(hit: .empty, insideCountZoom: true), .continueCountZoom)
+        XCTAssertTrue(ItineraryMapDoubleClick.revealPin(id).handledByUs)
+        XCTAssertTrue(ItineraryMapDoubleClick.zoomCount.handledByUs)
+        XCTAssertTrue(ItineraryMapDoubleClick.continueCountZoom.handledByUs)
+        XCTAssertFalse(ItineraryMapDoubleClick.mapZoom.handledByUs, "empty map keeps MapKit zoom")
+    }
+
+    func testRevealInGridOnlyWhenTheItemIsInTheResults() {
+        let shown = UUID()
+        let hidden = UUID()
+        XCTAssertEqual(GridRevealPolicy.decide(id: shown, visibleIDs: [UUID(), shown]), .reveal)
+        XCTAssertEqual(GridRevealPolicy.decide(id: hidden, visibleIDs: [shown]), .hiddenByFilter)
+        XCTAssertEqual(GridRevealPolicy.decide(id: hidden, visibleIDs: []), .hiddenByFilter)
+        XCTAssertNotEqual(GridRevealRequest(footageID: shown), GridRevealRequest(footageID: shown), "each double-click is a new request")
+    }
+
     func testRejectsWorldSizedSavedCameraWhenContentIsLocal() {
         let saved = FittedMapRegion(latitude: 0, longitude: 0, latitudeDelta: 80, longitudeDelta: 160)
         let fit = FittedMapRegion(latitude: 35.6, longitude: 139.7, latitudeDelta: 0.04, longitudeDelta: 0.04)

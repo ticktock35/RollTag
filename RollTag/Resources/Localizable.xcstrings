@@ -2682,6 +2682,22 @@
         }
       }
     },
+    "itinerary.reveal.hidden" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This one is hidden by the search or a filter."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這支被搜尋或篩選藏起來了。"
+          }
+        }
+      }
+    },
     "itinerary.placed" : {
       "localizations" : {
         "en" : {

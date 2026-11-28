@@ -88,6 +88,13 @@ struct FootageGridView: View {
                 guard let id, model.libraryGridFocused || gridFocused else { return }
                 proxy.scrollTo(id, anchor: .center)
             }
+            // 地圖上雙擊一支：捲到它放中間，鍵盤交給清單（方向鍵、空白鍵、P 從這支接著用）。
+            // 雙螢幕時清單在另一個視窗也一樣；不換最前面的視窗，播放視窗在最前時快捷鍵本來就給清單。
+            .onChange(of: model.gridRevealRequest) { _, request in
+                guard let request else { return }
+                focusGrid()
+                proxy.scrollTo(request.footageID, anchor: .center)
+            }
         }
         .background(GridFocusCatcher().allowsHitTesting(false))
         .background {

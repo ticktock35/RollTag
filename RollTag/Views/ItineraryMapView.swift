@@ -43,7 +43,8 @@ struct ItineraryMapView: View {
                 warehouseRoot: currentWarehouseRoot,
                 onSelect: { model.selectItineraryPin($0) },
                 onCamera: { model.rememberItineraryMapRegion($0) },
-                onPinAt: { model.placeItineraryLocation(latitude: $0.latitude, longitude: $0.longitude) }
+                onPinAt: { model.placeItineraryLocation(latitude: $0.latitude, longitude: $0.longitude) },
+                onReveal: { model.revealFootageInGrid($0) }
             )
 
             if model.isPinningItineraryLocation {
@@ -120,6 +121,7 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
     var onSelect: (UUID) -> Void
     var onCamera: (FittedMapRegion) -> Void
     var onPinAt: (CLLocationCoordinate2D) -> Void
+    var onReveal: (UUID) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -140,6 +142,16 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
         let click = NSClickGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pinOnMap(_:)))
         click.delegate = context.coordinator
         map.addGestureRecognizer(click)
+        // 雙擊數字或照片／影片：自己接，地圖內建的雙擊放大要等這個失敗才動（見 shouldBeRequiredToFailBy）。
+        // 空白處雙擊這個不接，地圖照常放大。
+        let mapDoubleClick = NSClickGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.doubleClickOnMap(_:))
+        )
+        mapDoubleClick.numberOfClicksRequired = 2
+        mapDoubleClick.delegate = context.coordinator
+        map.addGestureRecognizer(mapDoubleClick)
+        context.coordinator.mapDoubleClick = mapDoubleClick
         return map
     }
 
@@ -166,6 +178,9 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
         private var pinsByID: [UUID: ItineraryMapPin] = [:]
         private var refreshingAnnotations = false
         private var lastSpreadSelection: UUID?
+        weak var mapDoubleClick: NSClickGestureRecognizer?
+        /// 剛點數字拉近：目標範圍，以及多久內的第二下點擊算同一次雙擊。
+        private var countZoom: (target: FittedMapRegion, until: Date)?
 
         init(_ parent: ItineraryNativeMapView) {
             self.parent = parent
@@ -237,17 +252,34 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
             )
         }
 
+        /// 地圖上的選取跟著資料走，但絕不移動鏡頭：選到的那張不在畫面裡就先不選（資料裡仍是選取），
+        /// 拖回看得到時再選。MapKit 選取畫面外的地標會捲動地圖去露出氣泡，拖走後就會被拉回來。
         private func syncSelection(on map: MKMapView) {
             let current = (map.selectedAnnotations.first as? ItineraryPointAnnotation)?.footageID
             guard current != parent.selectedID else { return }
             if let id = parent.selectedID,
                let annotation = map.annotations.compactMap({ $0 as? ItineraryPointAnnotation }).first(where: { $0.footageID == id }) {
-                programmaticSelectionID = id
-                map.selectAnnotation(annotation, animated: true)
+                selectWithoutMoving(annotation, on: map, animated: true)
             } else if current != nil {
                 programmaticSelectionID = nil
                 map.deselectAnnotation(map.selectedAnnotations.first, animated: false)
             }
+        }
+
+        /// 選取的那張還沒在地圖上選起來、而且已經在畫面裡，就選起來（不動鏡頭）。
+        private func reselectIfVisible(on map: MKMapView) {
+            guard let id = parent.selectedID,
+                  let annotation = shownAnnotations["p:\(id.uuidString)"] as? ItineraryPointAnnotation,
+                  !map.selectedAnnotations.contains(where: { $0 === annotation })
+            else { return }
+            selectWithoutMoving(annotation, on: map, animated: false)
+        }
+
+        private func selectWithoutMoving(_ annotation: ItineraryPointAnnotation, on map: MKMapView, animated: Bool) {
+            let point = map.convert(annotation.coordinate, toPointTo: map)
+            guard ItineraryMapCamera.canSelectWithoutScrolling(pinAt: point, in: map.bounds) else { return }
+            programmaticSelectionID = annotation.footageID
+            map.selectAnnotation(annotation, animated: animated)
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
@@ -311,31 +343,100 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
             if let count = view.annotation as? ItineraryCountAnnotation {
                 mapView.deselectAnnotation(count, animated: false)
-                let members = parent.pins.filter { count.memberIDs.contains($0.id) }
-                guard let region = ItineraryMapCamera.region(
-                    fitting: members.map { ($0.latitude, $0.longitude) }
-                ) else { return }
-                // 動畫拉近，停下來才換成拆開的地標；這個位置也會記住。
-                mapView.setRegion(
-                    MKCoordinateRegion(
-                        center: CLLocationCoordinate2D(latitude: region.latitude, longitude: region.longitude),
-                        span: MKCoordinateSpan(
-                            latitudeDelta: region.latitudeDelta,
-                            longitudeDelta: region.longitudeDelta
-                        )
-                    ),
-                    animated: true
-                )
+                zoom(to: count, on: mapView)
                 return
             }
             guard let pin = view.annotation as? ItineraryPointAnnotation else { return }
             if programmaticSelectionID == pin.footageID {
                 programmaticSelectionID = nil
+            } else if isInsideCountDoubleClick {
+                // 雙擊數字的第二下：拆開後剛好在游標下的那張不算點到。
+                mapView.deselectAnnotation(pin, animated: false)
+                return
             } else {
                 programmaticSelectionID = nil
                 parent.onSelect(pin.footageID)
             }
             attachCallout(for: pin, on: mapView)
+        }
+
+        private var isInsideCountDoubleClick: Bool {
+            guard let countZoom else { return false }
+            return Date() < countZoom.until
+        }
+
+        /// 點或雙擊數字：拉近到剛好放下這個數字裡的那幾張，以它們為中心；都在同一點就拉到街道拆開。
+        /// 動畫停下來才換成拆開的地標；這個位置也會記住。
+        private func zoom(to count: ItineraryCountAnnotation, on map: MKMapView) {
+            let members = parent.pins.filter { count.memberIDs.contains($0.id) }
+            guard let target = ItineraryMapCamera.countZoomRegion(
+                fitting: members.map { ($0.latitude, $0.longitude) }
+            ) else { return }
+            apply(countZoom: target, on: map)
+        }
+
+        private func apply(countZoom target: FittedMapRegion, on map: MKMapView) {
+            countZoom = (target, Date().addingTimeInterval(NSEvent.doubleClickInterval + 0.35))
+            map.setRegion(
+                MKCoordinateRegion(
+                    center: CLLocationCoordinate2D(latitude: target.latitude, longitude: target.longitude),
+                    span: MKCoordinateSpan(latitudeDelta: target.latitudeDelta, longitudeDelta: target.longitudeDelta)
+                ),
+                animated: true
+            )
+        }
+
+        /// 游標下是哪一個地標。先問 AppKit 實際點到哪個畫面（攤開的位移也算），找不到再比外框。
+        private func annotation(at point: CGPoint, on map: MKMapView) -> MKAnnotation? {
+            if let superview = map.superview {
+                var view = map.hitTest(map.convert(point, to: superview))
+                while let current = view, current !== map {
+                    if let annotationView = current as? MKAnnotationView,
+                       let annotation = annotationView.annotation,
+                       annotation is ItineraryPointAnnotation || annotation is ItineraryCountAnnotation {
+                        return annotation
+                    }
+                    view = current.superview
+                }
+            }
+            for annotation in map.annotations
+            where annotation is ItineraryPointAnnotation || annotation is ItineraryCountAnnotation {
+                guard let view = map.view(for: annotation) else { continue }
+                if view.convert(view.bounds, to: map).insetBy(dx: -4, dy: -4).contains(point) {
+                    return annotation
+                }
+            }
+            return nil
+        }
+
+        private func doubleClickAction(at point: CGPoint, on map: MKMapView) -> (ItineraryMapDoubleClick, MKAnnotation?) {
+            let target = annotation(at: point, on: map)
+            let hit: ItineraryMapDoubleClick.Hit
+            if let pin = target as? ItineraryPointAnnotation {
+                hit = .pin(pin.footageID)
+            } else if target is ItineraryCountAnnotation {
+                hit = .count
+            } else {
+                hit = .empty
+            }
+            return (ItineraryMapDoubleClick.resolve(hit: hit, insideCountZoom: isInsideCountDoubleClick), target)
+        }
+
+        /// 雙擊數字：照成員拉近，不讓地圖在游標處再放大一倍；第一下可能讓動畫停在半路，再設一次同一個目標。
+        /// 雙擊照片／影片：已在第一下選起來，這裡請下方清單捲到它、接手鍵盤。地圖不動。
+        @objc func doubleClickOnMap(_ gesture: NSClickGestureRecognizer) {
+            guard let map = gesture.view as? MKMapView else { return }
+            let (action, target) = doubleClickAction(at: gesture.location(in: map), on: map)
+            switch action {
+            case .continueCountZoom:
+                if let countZoom { apply(countZoom: countZoom.target, on: map) }
+            case .zoomCount:
+                if let count = target as? ItineraryCountAnnotation { zoom(to: count, on: map) }
+            case .revealPin(let id):
+                parent.onReveal(id)
+            case .mapZoom:
+                break
+            }
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
@@ -366,7 +467,23 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: NSGestureRecognizer) -> Bool {
-            parent.isPinning
+            if gestureRecognizer === mapDoubleClick {
+                // 空白處雙擊不接，交給地圖照常在游標處放大。
+                guard let map = gestureRecognizer.view as? MKMapView else { return false }
+                return doubleClickAction(at: gestureRecognizer.location(in: map), on: map).0.handledByUs
+            }
+            return parent.isPinning
+        }
+
+        /// 地圖內建的雙擊放大要等「雙擊地標」失敗才動。
+        func gestureRecognizer(
+            _ gestureRecognizer: NSGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: NSGestureRecognizer
+        ) -> Bool {
+            guard gestureRecognizer === mapDoubleClick,
+                  let other = otherGestureRecognizer as? NSClickGestureRecognizer
+            else { return false }
+            return other !== mapDoubleClick && other.numberOfClicksRequired == 2
         }
 
         @objc func pinOnMap(_ gesture: NSClickGestureRecognizer) {
@@ -436,7 +553,10 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
                 selectedID: parent.selectedID,
                 window: window
             )
-            guard key != annotationKey else { return }
+            guard key != annotationKey else {
+                reselectIfVisible(on: map)
+                return
+            }
             annotationKey = key
             refreshingAnnotations = true
             defer { refreshingAnnotations = false }
@@ -458,12 +578,7 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
             if !added.isEmpty { map.addAnnotations(added) }
             lastSpreadSelection = parent.selectedID
             spreadStackedPins(on: map)
-            if let id = parent.selectedID,
-               let annotation = shownAnnotations["p:\(id.uuidString)"],
-               !map.selectedAnnotations.contains(where: { $0 === annotation }) {
-                programmaticSelectionID = id
-                map.selectAnnotation(annotation, animated: false)
-            }
+            reselectIfVisible(on: map)
         }
 
         private func annotations(in window: ItineraryMapWindow) -> [(String, () -> MKAnnotation)] {

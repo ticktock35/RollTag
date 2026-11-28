@@ -1811,6 +1811,23 @@ final class AppModel {
         presentFocusedMedia()
     }
 
+    /// 下方清單（媒體區）要捲到哪一支、並接手鍵盤。清單自己看這個 token。
+    var gridRevealRequest: GridRevealRequest?
+
+    /// 在地圖上雙擊照片／影片：選起來（地圖不動），清單捲到它並把鍵盤交給清單。
+    /// 被搜尋或篩選藏起來的就提示，選取留著，不清搜尋。
+    func revealFootageInGrid(_ id: UUID) {
+        selectItineraryPin(id)
+        switch GridRevealPolicy.decide(id: id, visibleIDs: visibleResults.map(\.id)) {
+        case .reveal:
+            libraryGridFocused = true
+            selectionAnchorID = id
+            gridRevealRequest = GridRevealRequest(footageID: id)
+        case .hiddenByFilter:
+            statusMessage = String(localized: "itinerary.reveal.hidden")
+        }
+    }
+
     func confirmItineraryLocation() {
         if let preview = itineraryGapPreview, itineraryActiveGuess?.isGap == true {
             confirmItineraryGapStay(preview.relation)

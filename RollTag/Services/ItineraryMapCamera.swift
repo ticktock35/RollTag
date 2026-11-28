@@ -216,6 +216,39 @@ enum ItineraryMapCamera {
         )
     }
 
+    /// 留給氣泡的邊。地標離邊太近，MapKit 開氣泡時會自己捲動地圖。
+    static let calloutMargin: CGFloat = 48
+
+    /// 程式選取地標前先看：它在畫面裡、離邊夠遠，選起來不會捲動地圖。
+    /// 只有使用者拖、縮放、旋轉，或明確要求（進行程、從清單選、點數字、看上一段／下一段）才動鏡頭。
+    static func canSelectWithoutScrolling(pinAt point: CGPoint, in bounds: CGRect) -> Bool {
+        guard bounds.width > 0, bounds.height > 0, point.x.isFinite, point.y.isFinite else { return false }
+        let margin = min(calloutMargin, bounds.width / 4, bounds.height / 4)
+        return bounds.insetBy(dx: margin, dy: margin).contains(point)
+    }
+
+    /// 點數字要拉到哪：以那幾張的範圍為中心、剛好放下它們。
+    /// 範圍再小也至少拉到街道（`focusLatitudeDelta`），這時一定不再收數字，同一點的會攤開。
+    static func countZoomRegion(fitting points: [(latitude: Double, longitude: Double)]) -> FittedMapRegion? {
+        guard let first = points.first else { return nil }
+        var minLat = first.latitude
+        var maxLat = first.latitude
+        var minLon = first.longitude
+        var maxLon = first.longitude
+        for point in points.dropFirst() {
+            minLat = min(minLat, point.latitude)
+            maxLat = max(maxLat, point.latitude)
+            minLon = min(minLon, point.longitude)
+            maxLon = max(maxLon, point.longitude)
+        }
+        return FittedMapRegion(
+            latitude: (minLat + maxLat) / 2,
+            longitude: (minLon + maxLon) / 2,
+            latitudeDelta: max((maxLat - minLat) * padding, focusLatitudeDelta),
+            longitudeDelta: max((maxLon - minLon) * padding, focusLatitudeDelta)
+        )
+    }
+
     static func region(focusing point: (latitude: Double, longitude: Double)) -> FittedMapRegion {
         FittedMapRegion(
             latitude: point.latitude,
@@ -224,4 +257,49 @@ enum ItineraryMapCamera {
             longitudeDelta: singleFocusDelta
         )
     }
+}
+
+/// 地圖上雙擊落在哪裡、要做什麼。
+enum ItineraryMapDoubleClick: Equatable {
+    /// 點過數字、正在拉近時的第二下：沿用那次拉近，不選拆開後剛好在游標下的那張。
+    case continueCountZoom
+    /// 雙擊照片／影片：選起來，下方清單捲到它並接手鍵盤。地圖不動。
+    case revealPin(UUID)
+    /// 雙擊數字：拉近到它的成員。
+    case zoomCount
+    /// 空白處：交給地圖照常在游標處放大。
+    case mapZoom
+
+    enum Hit: Equatable {
+        case pin(UUID)
+        case count
+        case empty
+    }
+
+    static func resolve(hit: Hit, insideCountZoom: Bool) -> ItineraryMapDoubleClick {
+        if insideCountZoom { return .continueCountZoom }
+        switch hit {
+        case .pin(let id): return .revealPin(id)
+        case .count: return .zoomCount
+        case .empty: return .mapZoom
+        }
+    }
+
+    /// 我們自己接（地圖內建的雙擊放大就不動）；空白處才交給地圖。
+    var handledByUs: Bool { self != .mapZoom }
+}
+
+/// 從地圖要清單捲到某一支。被搜尋或篩選藏起來的不捲，改提示。
+enum GridRevealPolicy: Equatable {
+    case reveal
+    case hiddenByFilter
+
+    static func decide(id: UUID, visibleIDs: [UUID]) -> GridRevealPolicy {
+        visibleIDs.contains(id) ? .reveal : .hiddenByFilter
+    }
+}
+
+struct GridRevealRequest: Equatable {
+    var footageID: UUID
+    var token = UUID()
 }
