@@ -2042,6 +2042,22 @@
         }
       }
     },
+    "inspector.gpsSource.itineraryConfirmed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmed in itinerary"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行程確認"
+          }
+        }
+      }
+    },
     "inspector.gpsSource.user" : {
       "localizations" : {
         "en" : {
@@ -2282,38 +2298,6 @@
         }
       }
     },
-    "itinerary.delete" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete itinerary"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刪除行程"
-          }
-        }
-      }
-    },
-    "itinerary.deleted" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deleted itinerary."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已刪除行程。"
-          }
-        }
-      }
-    },
     "itinerary.editedHint" : {
       "localizations" : {
         "en" : {
@@ -2534,6 +2518,70 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在地圖上標位置"
+          }
+        }
+      }
+    },
+    "itinerary.released.deleteRefused" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The warehouse was ejected in RollTag. Click Reconnect to delete this itinerary."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在 RollTag 退出，按「重新連上」後才能刪除。"
+          }
+        }
+      }
+    },
+    "itinerary.released.editRefused" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The warehouse was ejected in RollTag. Click Reconnect to change this itinerary."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在 RollTag 退出，按「重新連上」後才能改行程。"
+          }
+        }
+      }
+    },
+    "itinerary.released.menu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejected in RollTag. Click Reconnect to delete or rename"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在 RollTag 退出，按「重新連上」後才能刪除或改名"
+          }
+        }
+      }
+    },
+    "itinerary.released.openRefused" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” was ejected in RollTag. Click Reconnect to view this itinerary."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在 RollTag 退出「%@」，按「重新連上」後才能看這個行程。"
           }
         }
       }
@@ -4561,6 +4609,230 @@
         }
       }
     },
+    "itinerary.delete.cancel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消"
+          }
+        }
+      }
+    },
+    "itinerary.delete.confirmAction" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除"
+          }
+        }
+      }
+    },
+    "itinerary.delete.confirmMessage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos and videos won’t be deleted, and locations you’ve already confirmed stay written."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片和影片不會被刪，已確認寫入的位置也會保留。"
+          }
+        }
+      }
+    },
+    "itinerary.delete.confirmTitle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete itinerary “%@”?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除行程「%@」？"
+          }
+        }
+      }
+    },
+    "itinerary.delete.failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t delete itinerary “%1$@”: %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒能刪除行程「%1$@」：%2$@"
+          }
+        }
+      }
+    },
+    "itinerary.delete.menu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Itinerary…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除行程…"
+          }
+        }
+      }
+    },
+    "itinerary.deletedNamed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted itinerary “%@”."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已刪除行程「%@」。"
+          }
+        }
+      }
+    },
+    "itinerary.offline.deleteRefused" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The warehouse is offline. Connect it to delete this itinerary."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "倉庫離線，接上後才能刪除。"
+          }
+        }
+      }
+    },
+    "itinerary.offline.editRefused" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The warehouse is offline. Connect it to change this itinerary."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "倉庫離線，接上後才能改行程。"
+          }
+        }
+      }
+    },
+    "itinerary.offline.help" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warehouse offline: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "倉庫離線：%@"
+          }
+        }
+      }
+    },
+    "itinerary.offline.menu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warehouse offline. Connect it to delete or rename"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "倉庫離線，接上後才能刪除或改名"
+          }
+        }
+      }
+    },
+    "itinerary.offline.openRefused" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” isn’t connected. Connect it to view this itinerary."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 沒接上，接上後才能看這個行程。"
+          }
+        }
+      }
+    },
+    "itinerary.save.failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save the itinerary: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行程沒能存起來：%@"
+          }
+        }
+      }
+    },
+    "itinerary.swapPanes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swap Map and Player"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對調地圖與播放區"
+          }
+        }
+      }
+    },
     "settings.ai.model" : {
       "localizations" : {
         "en" : {
@@ -5126,13 +5398,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Menu shortcuts stay the Mac defaults: ⌘O add warehouse, ⌘R rescan, ⌘⇧D duplicates, ⌘A select all, ⌥⌘T AI tag, ⌘, settings, ⌘/ this list."
+            "value" : "Menu shortcuts stay the Mac defaults: ⌘O add warehouse, ⌘R rescan, ⌘E eject, ⌘⇧D duplicates, ⌘A select all, ⌥⌘T AI tag, ⌘T swap map and player, ⌘⌫ delete itinerary (in the sidebar), ⌘, settings, ⌘/ this list."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選單快捷鍵維持 Mac 慣例：⌘O 新增倉庫、⌘R 重掃、⌘⇧D 重複檔、⌘A 全選、⌥⌘T AI 打標、⌘, 設定、⌘/ 一覽。"
+            "value" : "選單快捷鍵維持 Mac 慣例：⌘O 新增倉庫、⌘R 重掃、⌘E 退出、⌘⇧D 重複檔、⌘A 全選、⌥⌘T AI 打標、⌘T 對調地圖與播放區、⌘⌫ 刪除行程（在側欄）、⌘, 設定、⌘/ 一覽。"
           }
         }
       }
@@ -5311,6 +5583,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "確認把其他複本丟進垃圾桶"
+          }
+        }
+      }
+    },
+    "shortcuts.action.deleteItinerary" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the itinerary selected in the sidebar (⌫ works too)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除側欄選著的行程（⌫ 也可以）"
           }
         }
       }
@@ -6499,6 +6787,22 @@
         }
       }
     },
+    "warehouse.db.closed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The warehouse database is closed."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "倉庫資料庫已經關閉。"
+          }
+        }
+      }
+    },
     "warehouse.editPath" : {
       "localizations" : {
         "en" : {
@@ -6511,6 +6815,214 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "改路徑"
+          }
+        }
+      }
+    },
+    "warehouse.eject" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eject"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出"
+          }
+        }
+      }
+    },
+    "warehouse.eject.aiPending" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI tags for clips in “%@” are waiting for confirmation. Confirm or cancel them, then eject."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」裡還有 AI 打標沒確認，先按確認或取消再退出。"
+          }
+        }
+      }
+    },
+    "warehouse.eject.aiRunning" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI tagging is running on clips in “%@”. Stop it or let it finish, then eject."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」裡的素材正在 AI 打標，先停下或等它做完再退出。"
+          }
+        }
+      }
+    },
+    "warehouse.eject.busy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RollTag is still writing a trimmed clip into “%@”. Try again when it finishes."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RollTag 還在把剪好的片段寫進「%@」，等它輸出完再退出。"
+          }
+        }
+      }
+    },
+    "warehouse.eject.done" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejected “%@” from RollTag. To unplug the SSD, eject the disk in Finder."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已退出「%@」。要拔 SSD 的話，在 Finder 退出磁碟即可。"
+          }
+        }
+      }
+    },
+    "warehouse.eject.doneSiblings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejected “%1$@” from RollTag. %2$@ on the same disk is still in use; eject it too before unplugging the SSD."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已退出「%1$@」。同一顆磁碟上的%2$@還在使用中，要拔 SSD 請也先退出它。"
+          }
+        }
+      }
+    },
+    "warehouse.eject.help" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let RollTag release “%@”. This does not eject the disk; eject it in Finder to unplug the SSD."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓 RollTag 放開「%@」，不會退出磁碟；要拔 SSD 時，在 Finder 退出。"
+          }
+        }
+      }
+    },
+    "warehouse.eject.menu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eject Selected Warehouse"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出所選倉庫"
+          }
+        }
+      }
+    },
+    "warehouse.eject.nameQuote" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」"
+          }
+        }
+      }
+    },
+    "warehouse.eject.nameSeparator" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", "
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "、"
+          }
+        }
+      }
+    },
+    "warehouse.eject.progress" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejecting “%@”…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在退出「%@」…"
+          }
+        }
+      }
+    },
+    "warehouse.eject.stillScanning" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RollTag is still reading or scanning “%@”. Wait a moment and eject again."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RollTag 還在讀取或掃描「%@」，稍等再退一次。"
+          }
+        }
+      }
+    },
+    "warehouse.ejected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejected"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已退出"
           }
         }
       }
@@ -6547,6 +7059,86 @@
         }
       }
     },
+    "warehouse.reconnect" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新連上"
+          }
+        }
+      }
+    },
+    "warehouse.reconnect.done" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnected “%@”."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重新連上「%@」。"
+          }
+        }
+      }
+    },
+    "warehouse.reconnect.help" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read “%@” again in RollTag"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓 RollTag 重新讀取「%@」"
+          }
+        }
+      }
+    },
+    "warehouse.reconnect.menu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect Selected Warehouse"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新連上所選倉庫"
+          }
+        }
+      }
+    },
+    "warehouse.reconnect.missing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t find “%@”. It reconnects when its disk is plugged in."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到「%@」，硬碟接上後會自動連上。"
+          }
+        }
+      }
+    },
     "warehouse.remove" : {
       "localizations" : {
         "en" : {
@@ -6559,6 +7151,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除"
+          }
+        }
+      }
+    },
+    "warehouse.rootMissing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t find the warehouse folder (%@). It may not be connected. Nothing was written."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到倉庫資料夾（%@），可能沒接上。沒有寫入。"
           }
         }
       }

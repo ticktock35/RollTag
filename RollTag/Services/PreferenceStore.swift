@@ -122,17 +122,23 @@ struct PreferenceStore {
 
     @discardableResult
     func startAccessing(_ warehouse: WarehousePreference) -> Bool {
-        guard let bookmark = warehouse.bookmark else { return true }
+        guard warehouse.bookmark != nil else { return true }
+        guard let url = securityScopedURL(for: warehouse) else {
+            return fileManager.fileExists(atPath: warehouse.path)
+        }
+        return url.startAccessingSecurityScopedResource()
+    }
+
+    /// The bookmark-resolved URL, so the caller can later call `stopAccessingSecurityScopedResource()` on it.
+    func securityScopedURL(for warehouse: WarehousePreference) -> URL? {
+        guard let bookmark = warehouse.bookmark else { return nil }
         var stale = false
-        guard let url = try? URL(
+        return try? URL(
             resolvingBookmarkData: bookmark,
             options: [.withSecurityScope],
             relativeTo: nil,
             bookmarkDataIsStale: &stale
-        ) else {
-            return fileManager.fileExists(atPath: warehouse.path)
-        }
-        return url.startAccessingSecurityScopedResource()
+        )
     }
 
     private static func normalized(_ path: String) -> String {

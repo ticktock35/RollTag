@@ -53,6 +53,17 @@ struct RollTagApp: App {
                     Task { await model.reconcileOnlineWarehouses() }
                 }
                 .keyboardShortcut("r", modifiers: [.command])
+                Button(model.selectedWarehouseMenuTitle) {
+                    model.ejectOrReconnectSelectedWarehouse()
+                }
+                .keyboardShortcut("e", modifiers: [.command])
+                .disabled(!model.canEjectOrReconnectSelectedWarehouse)
+                Divider()
+                // ⌫ / ⌘⌫ 由側欄的按鍵處理，不掛在這裡，免得搜尋欄裡的 ⌘⌫ 被選單搶走。
+                Button(String(localized: "itinerary.delete.menu")) {
+                    model.requestDeleteSelectedItinerary()
+                }
+                .disabled(model.selectedDeletableItinerary == nil)
             }
             CommandMenu(String(localized: "menu.tag")) {
                 Button(String(localized: "selection.all")) {
@@ -85,6 +96,11 @@ struct RollTagApp: App {
                     model.toggleSelectedFullscreen()
                 }
                 .disabled(model.focusedFootageID == nil && model.playback.media == nil && !model.playback.isFullscreen)
+                Button(String(localized: "itinerary.swapPanes")) {
+                    model.toggleItineraryPanes()
+                }
+                .keyboardShortcut("t", modifiers: [.command])
+                .disabled(!model.canSwapItineraryPanes)
             }
             CommandGroup(after: .sidebar) {
                 Button(String(localized: "duplicates.title")) {

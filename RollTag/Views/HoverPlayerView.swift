@@ -18,6 +18,10 @@ struct HoverPlayerView: NSViewRepresentable {
         nsView.setPlaying(isPlaying, url: url)
     }
 
+    static func dismantleNSView(_ nsView: PlayerContainer, coordinator: ()) {
+        nsView.unload()
+    }
+
     final class PlayerContainer: NSView {
         private let player = AVPlayer()
         private let playerLayer = AVPlayerLayer()
@@ -109,7 +113,8 @@ struct HoverPlayerView: NSViewRepresentable {
             }
         }
 
-        private func unload() {
+        /// Pauses and drops the player item so the file on disk is closed (also used on teardown / eject).
+        func unload() {
             wantsPlaying = false
             statusObservation = nil
             revealTimer?.invalidate()
@@ -138,6 +143,10 @@ struct IndependentPlayerView: NSViewRepresentable {
     func updateNSView(_ nsView: Container, context: Context) {
         nsView.isMuted = isMuted
         nsView.setPlaying(isPlaying, url: url)
+    }
+
+    static func dismantleNSView(_ nsView: Container, coordinator: ()) {
+        nsView.unload()
     }
 
     final class Container: NSView {
@@ -195,7 +204,8 @@ struct IndependentPlayerView: NSViewRepresentable {
             }
         }
 
-        private func unload() {
+        /// Pauses and drops the player item so the file on disk is closed (also used on teardown / eject).
+        func unload() {
             wantsPlaying = false
             statusObservation = nil
             currentURL = nil

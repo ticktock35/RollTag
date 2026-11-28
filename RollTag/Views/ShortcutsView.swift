@@ -21,11 +21,14 @@ struct ShortcutsView: View {
                 section(String(localized: "shortcuts.section.general"), items: [
                     .init("warehouse.add", "⌘O"),
                     .init("status.rescan", "⌘R"),
+                    .init("warehouse.eject.menu", "⌘E"),
+                    .init("shortcuts.action.deleteItinerary", "⌘⌫"),
                     .init("duplicates.title", "⌘⇧D"),
                     .init("selection.all", "⌘A"),
                     .init("view.enlargeFont", "⌘+"),
                     .init("view.shrinkFont", "⌘-"),
                     .init("ai.tag.selection", "⌥⌘T"),
+                    .init("itinerary.swapPanes", "⌘T"),
                     .init("shortcuts.action.settings", "⌘,"),
                     .init("shortcuts.action.openThis", "⌘/"),
                 ])

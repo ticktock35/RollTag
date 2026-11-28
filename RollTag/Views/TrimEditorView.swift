@@ -72,6 +72,8 @@ struct TrimEditorView: View {
             player.pause()
             player.rate = 0
             loop.removeObservers(from: player)
+            // Close the source file (the trim window closes when its disk is ejected).
+            player.replaceCurrentItem(with: nil)
         }
     }
 

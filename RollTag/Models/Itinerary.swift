@@ -48,6 +48,72 @@ struct ItineraryRenamePrompt: Identifiable, Equatable {
     var id: UUID { itineraryID }
 }
 
+/// 等使用者確認再刪的那一趟行程。刪掉只拿掉這筆紀錄，照片、影片、匯入的 GPX 和已寫入的位置都不動。
+struct ItineraryDeletePrompt: Identifiable, Equatable {
+    var warehouseID: UUID
+    var itineraryID: UUID
+    var name: String
+
+    var id: UUID { itineraryID }
+}
+
+/// 行程紀錄存在倉庫裡的 .rolltag/itineraries.json。倉庫沒接上時，讀寫都碰不到，所以這些動作都要擋。
+enum ItineraryOfflinePolicy {
+    /// 地圖縮圖從倉庫讀，離開時還會存鏡頭位置，離線時不打開。
+    static func canOpen(warehouseOnline: Bool) -> Bool { warehouseOnline }
+
+    static func canRename(warehouseOnline: Bool) -> Bool { warehouseOnline }
+
+    static func canDelete(warehouseOnline: Bool) -> Bool { warehouseOnline }
+
+    /// 離線時不寫鏡頭位置。拔掉的資料夾路徑若被重建，倉庫會被誤認成接上了。
+    static func canPersistMapRegion(warehouseOnline: Bool) -> Bool { warehouseOnline }
+
+    /// 提示裡要說哪顆碟沒接上。拔掉後讀不到磁碟資訊，就從 /Volumes/<名稱>/… 取名，不是外接碟就用倉庫名。
+    static func diskName(warehousePath: String, warehouseName: String, knownVolumeName: String? = nil) -> String {
+        if let knownVolumeName, !knownVolumeName.isEmpty { return knownVolumeName }
+        let parts = URL(fileURLWithPath: warehousePath).standardizedFileURL.pathComponents
+        if parts.count >= 3, parts[1] == "Volumes", !parts[2].isEmpty {
+            return parts[2]
+        }
+        return warehouseName
+    }
+
+    /// 正在看的行程，倉庫突然離線（拔線、退出）時側欄要換到哪裡。nil 表示不用換。
+    static func fallbackSelection(_ selection: SidebarSelection, offlineWarehouseIDs: Set<UUID>) -> SidebarSelection? {
+        guard case .itinerary(let warehouseID, _) = selection, offlineWarehouseIDs.contains(warehouseID) else { return nil }
+        return .collection(.all)
+    }
+}
+
+enum WarehouseSidecarError: LocalizedError, Equatable {
+    case warehouseRootMissing(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .warehouseRootMissing(let path):
+            return String(format: String(localized: "warehouse.rootMissing"), locale: .current, path)
+        }
+    }
+}
+
+/// 倉庫裡 `.rolltag/` 的小檔（行程、修圖確認）。只在倉庫資料夾還在時寫：
+/// 碟剛拔、卸載通知還沒到時，withIntermediateDirectories 會把整條路徑重建出來，倉庫就被誤認成接上了。
+enum WarehouseSidecar {
+    static func prepareDirectory(root: URL, fileManager: FileManager = .default) throws -> URL {
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw WarehouseSidecarError.warehouseRootMissing(root.path)
+        }
+        let folder = root.appendingPathComponent(MediaConstants.rolltagDirectory)
+        if !fileManager.fileExists(atPath: folder.path) {
+            // 只建 .rolltag 這一層，不往上補。
+            try fileManager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: nil)
+        }
+        return folder
+    }
+}
+
 enum ItineraryStore {
     static func load(root: URL) -> [ItineraryRecord] {
         let url = fileURL(root: root)
@@ -59,7 +125,7 @@ enum ItineraryStore {
 
     static func save(_ items: [ItineraryRecord], root: URL) throws {
         let url = fileURL(root: root)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        _ = try WarehouseSidecar.prepareDirectory(root: root)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -99,10 +165,15 @@ enum ItineraryBuilder {
         return GPXTrack(points: points)
     }
 
-    static func buildTimeline(name: String, folder: String, footage: [Footage]) -> ItineraryRecord? {
+    static func buildTimeline(
+        name: String,
+        folder: String,
+        footage: [Footage],
+        declinedRetouchIDs: Set<UUID> = []
+    ) -> ItineraryRecord? {
         let scoped = scopedMedia(footage, folder: folder)
         guard !stays(from: scoped).isEmpty else { return nil }
-        let membership = membersAndPending(scoped: scoped, offsets: [:])
+        let membership = membersAndPending(scoped: scoped, offsets: [:], declinedRetouchIDs: declinedRetouchIDs)
         return ItineraryRecord(
             id: UUID(),
             name: name,
@@ -122,9 +193,17 @@ enum ItineraryBuilder {
         footage: [Footage],
         track: GPXTrack,
         assignments: [String: String],
-        offsets: [String: FolderTimeOffset]
+        offsets: [String: FolderTimeOffset],
+        declinedRetouchIDs: Set<UUID> = []
     ) -> ItineraryRecord {
         let scoped = scopedMedia(footage, folder: folder)
+        // 一趟只建一次推測資料，不要每支檔重算整趟。
+        let context = ItineraryGuessContext(
+            members: scoped,
+            offsets: offsets,
+            fallbackGPX: track,
+            declinedRetouchIDs: declinedRetouchIDs
+        )
         var members: [UUID] = []
         var pending: [UUID] = []
         for item in scoped {
@@ -136,12 +215,7 @@ enum ItineraryBuilder {
                 offsets: offsets
             )
             let nearby = isInPaddedWindow(item, track: track, offsets: offsets)
-            let edited = placeGuess(
-                for: item,
-                members: scoped,
-                offsets: offsets,
-                fallbackGPX: track
-            )?.relation == .editedCopy
+            let edited = !onTrack && !nearby && context.guess(for: item)?.relation == .editedCopy
             guard onTrack || nearby || edited else { continue }
             members.append(item.id)
             if !item.captureMetadata.hasGPS {
@@ -205,7 +279,7 @@ enum ItineraryBuilder {
         switch footage.captureMetadata.resolvedGPSSource {
         case .header, .user:
             return true
-        case .gpx, .itinerary:
+        case .gpx, .itinerary, .itineraryConfirmed:
             return false
         case .none:
             return false
@@ -242,10 +316,16 @@ enum ItineraryBuilder {
     static func membersAndPending(
         scoped: [Footage],
         offsets: [String: FolderTimeOffset],
-        track: GPXTrack? = nil
+        track: GPXTrack? = nil,
+        declinedRetouchIDs: Set<UUID> = []
     ) -> (members: [UUID], pending: [UUID]) {
-        let zone = shootingTimeZone(from: scoped)
-        let clustered = stays(from: scoped, offsets: offsets)
+        let context = ItineraryGuessContext(
+            members: scoped,
+            offsets: offsets,
+            fallbackGPX: track,
+            declinedRetouchIDs: declinedRetouchIDs
+        )
+        let clustered = context.stays
         let windowStart = clustered.first.map { $0.start.addingTimeInterval(-pendingPadding) }
         let windowEnd = clustered.last.map { $0.end.addingTimeInterval(pendingPadding) }
         var members: [UUID] = []
@@ -255,7 +335,8 @@ enum ItineraryBuilder {
                 members.append(item.id)
                 continue
             }
-            if placeGuess(for: item, members: scoped, offsets: offsets, fallbackGPX: track)?.relation == .editedCopy {
+            // 附近有別台拍到 GPS 的，照下面的時間窗處理，不因為指紋撞到就算修圖。
+            if context.retouchOriginal(for: item) != nil {
                 members.append(item.id)
                 pending.append(item.id)
                 continue
@@ -265,7 +346,7 @@ enum ItineraryBuilder {
                 pending.append(item.id)
                 continue
             }
-            guard let time = alignedInstant(of: item, zone: zone, offsets: offsets),
+            guard let time = context.instant(of: item),
                   let windowStart, let windowEnd,
                   time >= windowStart, time <= windowEnd
             else { continue }

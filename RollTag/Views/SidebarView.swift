@@ -31,6 +31,7 @@ struct SidebarView: View {
                                 .contextMenu {
                                     itineraryFolderMenu(warehouse: warehouse, folder: "")
                                     gpxFolderMenu(warehouse: warehouse, folder: "")
+                                    ejectMenu(warehouse: warehouse)
                                 }
                         } else {
                             let ref = FolderRef(warehouseID: warehouse.id, relativePath: node.relativePath)
@@ -77,27 +78,7 @@ struct SidebarView: View {
                 Section(String(localized: "sidebar.itineraries")) {
                     ForEach(model.warehouses.filter { !$0.itineraries.isEmpty }) { warehouse in
                         ForEach(warehouse.itineraries) { itinerary in
-                            Button {
-                                model.openItinerary(warehouseID: warehouse.id, itineraryID: itinerary.id)
-                            } label: {
-                                Label(
-                                    model.itineraryRowTitle(warehouse: warehouse, itinerary: itinerary),
-                                    systemImage: "map"
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .tag(SidebarSelection.itinerary(warehouse.id, itinerary.id))
-                            .badge(itinerary.memberIDs.count)
-                            .help(warehouse.preference.name)
-                            .id("itinerary-\(itinerary.id.uuidString)")
-                            .contextMenu {
-                                Button(String(localized: "itinerary.rename")) {
-                                    model.beginRenameItinerary(warehouseID: warehouse.id, itineraryID: itinerary.id)
-                                }
-                                Button(String(localized: "itinerary.delete"), role: .destructive) {
-                                    model.deleteItinerary(warehouseID: warehouse.id, itineraryID: itinerary.id)
-                                }
-                            }
+                            itineraryRow(warehouse: warehouse, itinerary: itinerary)
                         }
                     }
                 }
@@ -168,6 +149,54 @@ struct SidebarView: View {
         }
     }
 
+    /// 一般的列，跟 GPX 列一樣靠 tag 選取（選了就打開地圖）。不包 Button：List 裡的 Button 會吃掉點擊和右鍵。
+    /// 倉庫離線時跟倉庫列一樣變淡、不能選，點了只說明哪顆碟沒接上。
+    @ViewBuilder
+    private func itineraryRow(warehouse: WarehouseRuntime, itinerary: ItineraryRecord) -> some View {
+        let label = Label(
+            model.itineraryRowTitle(warehouse: warehouse, itinerary: itinerary),
+            systemImage: "map"
+        )
+        .foregroundStyle(warehouse.isOnline ? .primary : .secondary)
+        .badge(itinerary.memberIDs.count)
+        if warehouse.isOnline {
+            label
+                .tag(SidebarSelection.itinerary(warehouse.id, itinerary.id))
+                .help(warehouse.preference.name)
+                .contextMenu {
+                    itineraryMenu(warehouse: warehouse, itinerary: itinerary)
+                }
+        } else {
+            label
+                .opacity(0.7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    model.explainOfflineItinerary(warehouseID: warehouse.id)
+                }
+                .help(model.itineraryOfflineHelp(warehouse))
+                .contextMenu {
+                    itineraryMenu(warehouse: warehouse, itinerary: itinerary)
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func itineraryMenu(warehouse: WarehouseRuntime, itinerary: ItineraryRecord) -> some View {
+        if !warehouse.isOnline {
+            Text(model.itineraryOfflineMenuText(warehouse))
+            Divider()
+        }
+        Button(String(localized: "itinerary.rename")) {
+            model.beginRenameItinerary(warehouseID: warehouse.id, itineraryID: itinerary.id)
+        }
+        .disabled(!model.canRenameItinerary(warehouseID: warehouse.id))
+        Button(String(localized: "itinerary.delete.menu"), role: .destructive) {
+            model.requestDeleteItinerary(warehouseID: warehouse.id, itineraryID: itinerary.id)
+        }
+        .disabled(!model.canDeleteItinerary(warehouseID: warehouse.id))
+    }
+
     @ViewBuilder
     private func itineraryFolderMenu(warehouse: WarehouseRuntime, folder: String) -> some View {
         if warehouse.isOnline {
@@ -219,6 +248,66 @@ struct SidebarView: View {
         return track.displayName
     }
 
+    @ViewBuilder
+    private func ejectMenu(warehouse: WarehouseRuntime) -> some View {
+        if model.isManuallyEjected(warehouse.id) {
+            Divider()
+            Button {
+                model.reconnectWarehouse(warehouse.id)
+            } label: {
+                Label(String(localized: "warehouse.reconnect"), systemImage: "arrow.clockwise")
+            }
+        } else if model.showsEjectButton(for: warehouse) {
+            Divider()
+            Button {
+                model.requestEject(warehouseID: warehouse.id)
+            } label: {
+                Label(String(localized: "warehouse.eject"), systemImage: "eject")
+            }
+            .disabled(model.isEjecting)
+        }
+    }
+
+    /// ⏏ only makes RollTag let go of this warehouse; the disk stays mounted (eject it in Finder).
+    /// A warehouse ejected that way shows 「重新連上」 instead.
+    @ViewBuilder
+    private func ejectButton(_ warehouse: WarehouseRuntime) -> some View {
+        if model.isEjectingWarehouse(warehouse.id) {
+            ProgressView()
+                .controlSize(.small)
+                .help(String(format: String(localized: "warehouse.eject.progress"), locale: .current, warehouse.preference.name))
+        } else if model.isManuallyEjected(warehouse.id) {
+            Button {
+                model.reconnectWarehouse(warehouse.id)
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .imageScale(.small)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .help(String(format: String(localized: "warehouse.reconnect.help"), locale: .current, warehouse.preference.name))
+            .accessibilityLabel(String(localized: "warehouse.reconnect"))
+        } else if model.showsEjectButton(for: warehouse) {
+            Button {
+                model.requestEject(warehouseID: warehouse.id)
+            } label: {
+                Image(systemName: "eject.fill")
+                    .imageScale(.small)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .disabled(model.isEjecting)
+            .help(String(format: String(localized: "warehouse.eject.help"), locale: .current, warehouse.preference.name))
+            .accessibilityLabel(String(localized: "warehouse.eject"))
+        }
+    }
+
+    private func warehouseStatusText(_ warehouse: WarehouseRuntime) -> String {
+        if warehouse.isOnline { return String(localized: "warehouse.online") }
+        if model.isManuallyEjected(warehouse.id) { return String(localized: "warehouse.ejected") }
+        return String(localized: "warehouse.offline")
+    }
+
     private func warehouseRow(_ warehouse: WarehouseRuntime) -> some View {
         HStack(spacing: 8) {
             Circle()
@@ -234,11 +323,13 @@ struct SidebarView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 } else {
-                    Text(warehouse.isOnline ? String(localized: "warehouse.online") : String(localized: "warehouse.offline"))
+                    Text(warehouseStatusText(warehouse))
                         .font(fonts.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
+            Spacer(minLength: 4)
+            ejectButton(warehouse)
         }
     }
 

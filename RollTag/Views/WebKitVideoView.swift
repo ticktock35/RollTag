@@ -31,6 +31,10 @@ struct WebKitVideoView: NSViewRepresentable {
 
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
         view.stopLoading()
+        // Navigate away so the WebContent process closes the <video> file on the warehouse disk (eject).
+        if let blank = URL(string: "about:blank") {
+            view.load(URLRequest(url: blank))
+        }
         view.configuration.userContentController.removeScriptMessageHandler(forName: "rolltag")
         coordinator.removePreviewHTML()
         coordinator.webView = nil

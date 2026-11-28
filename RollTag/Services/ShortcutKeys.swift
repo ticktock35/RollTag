@@ -15,6 +15,7 @@ enum ShortcutKeys {
     static let period: UInt16 = 47
     static let space: UInt16 = 49
     static let escape: UInt16 = 53
+    static let delete: UInt16 = 51
     static let `return`: UInt16 = 36
     static let keypadEnter: UInt16 = 76
     static let leftArrow: UInt16 = 123

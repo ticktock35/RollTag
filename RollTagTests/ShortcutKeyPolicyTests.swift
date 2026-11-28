@@ -35,6 +35,58 @@ final class ShortcutKeyPolicyTests: XCTestCase {
         }
     }
 
+    func testDualScreenItineraryKeepsThePlayerForTheClickedPin() {
+        XCTAssertTrue(ItineraryPlayerPlacement.playerShowsMap(isItinerary: true, isDualScreen: false))
+        XCTAssertFalse(ItineraryPlayerPlacement.playerShowsMap(isItinerary: true, isDualScreen: true))
+        XCTAssertFalse(ItineraryPlayerPlacement.playerShowsMap(isItinerary: false, isDualScreen: true))
+    }
+
+    func testDualScreenItinerarySwapMovesTheMapToThePrimary() {
+        XCTAssertTrue(
+            ItineraryPlayerPlacement.libraryShowsMap(isItinerary: true, isDualScreen: true, mapOnPrimary: false)
+        )
+        XCTAssertFalse(
+            ItineraryPlayerPlacement.primaryShowsMap(isItinerary: true, isDualScreen: true, mapOnPrimary: false)
+        )
+        XCTAssertFalse(
+            ItineraryPlayerPlacement.libraryShowsMap(isItinerary: true, isDualScreen: true, mapOnPrimary: true)
+        )
+        XCTAssertTrue(
+            ItineraryPlayerPlacement.primaryShowsMap(isItinerary: true, isDualScreen: true, mapOnPrimary: true)
+        )
+        XCTAssertTrue(
+            ItineraryPlayerPlacement.primaryShowsMap(isItinerary: true, isDualScreen: false, mapOnPrimary: true)
+        )
+        XCTAssertFalse(
+            ItineraryPlayerPlacement.libraryShowsMap(isItinerary: false, isDualScreen: true, mapOnPrimary: false)
+        )
+        XCTAssertTrue(ItineraryPlayerPlacement.canSwapPanes(isItinerary: true, isDualScreen: true, isFullscreen: false))
+        XCTAssertFalse(ItineraryPlayerPlacement.canSwapPanes(isItinerary: true, isDualScreen: false, isFullscreen: false))
+        XCTAssertFalse(ItineraryPlayerPlacement.canSwapPanes(isItinerary: false, isDualScreen: true, isFullscreen: false))
+    }
+
+    func testCannotSwapItineraryPanesWhileFullscreen() {
+        XCTAssertFalse(ItineraryPlayerPlacement.canSwapPanes(isItinerary: true, isDualScreen: true, isFullscreen: true))
+        XCTAssertTrue(ItineraryPlayerPlacement.canSwapPanes(isItinerary: true, isDualScreen: true, isFullscreen: false))
+    }
+
+    func testFullscreenUsesTheWindowThatHoldsThePlayer() {
+        XCTAssertNil(ItineraryPlayerPlacement.fullscreenWindow(isItinerary: true, isDualScreen: false, mapOnPrimary: false))
+        XCTAssertNil(ItineraryPlayerPlacement.fullscreenWindow(isItinerary: false, isDualScreen: false, mapOnPrimary: false))
+        XCTAssertEqual(
+            ItineraryPlayerPlacement.fullscreenWindow(isItinerary: false, isDualScreen: true, mapOnPrimary: false),
+            .playerStage
+        )
+        XCTAssertEqual(
+            ItineraryPlayerPlacement.fullscreenWindow(isItinerary: true, isDualScreen: true, mapOnPrimary: false),
+            .playerStage
+        )
+        XCTAssertEqual(
+            ItineraryPlayerPlacement.fullscreenWindow(isItinerary: true, isDualScreen: true, mapOnPrimary: true),
+            .library
+        )
+    }
+
     func testDualScreenPlayerWindowUsesTheSameLibraryShortcuts() {
         XCTAssertTrue(ShortcutKeyPolicy.allowsLibraryCommands(window: .playerStage, isDualScreen: true))
         XCTAssertTrue(ShortcutKeyPolicy.allowsSelectAll(window: .playerStage, isDualScreen: true))

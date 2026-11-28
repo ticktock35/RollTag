@@ -93,11 +93,13 @@ enum ThumbnailService {
     }
 
     static func removeStoredThumbnail(at url: URL) {
+        guard ThumbnailWriteGate.shared.allowsWrite(to: url) else { return }
         try? FileManager.default.removeItem(at: url)
         ThumbnailMemoryCache.shared.remove(thumbnailURL: url)
     }
 
     static func sweepOrphanThumbnails(in directory: URL, keep: Set<UUID>) {
+        guard ThumbnailWriteGate.shared.allowsWrite(to: directory) else { return }
         guard let files = try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: nil
@@ -433,6 +435,8 @@ enum ThumbnailService {
         guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
               let data = jpegData(from: source, maxEdge: storedThumbMaxEdge, quality: 0.68)
         else { return }
+        // A warehouse released with ⏏ while this was rendering: leave its disk alone.
+        guard ThumbnailWriteGate.shared.allowsWrite(to: url) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
     }

@@ -12,8 +12,11 @@ enum CaptureTimeSource: String, Codable, Equatable, Sendable {
 enum GPSSource: String, Codable, Equatable, Sendable {
     case header
     case gpx
+    /// 舊版行程自動猜的座標。開倉庫時清掉（見 shouldResetMisplacedGPS）。
     case itinerary
     case user
+    /// 使用者在行程資料欄按「是在這個地方嗎？」確認的座標。不清掉，但仍是推測來的，不拿來當推測錨點。
+    case itineraryConfirmed
 }
 
 struct MediaMetadataSnapshot: Equatable, Sendable {
@@ -35,7 +38,8 @@ struct MediaMetadataSnapshot: Equatable, Sendable {
         return gpsSource ?? .header
     }
 
-    /// 0,0（Null Island）或行程亂猜寫入的座標，當成沒有 GPS。
+    /// 0,0（Null Island）或舊版行程亂猜寫入的座標（`itinerary`），當成沒有 GPS。
+    /// 使用者確認過的 `itineraryConfirmed` 不清。
     var shouldResetMisplacedGPS: Bool {
         if gpsSource == .itinerary { return true }
         if latitude != nil || longitude != nil || gpsSource != nil {

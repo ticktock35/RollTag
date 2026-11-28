@@ -26,6 +26,7 @@ struct FootageGridView: View {
                                 thumbRefreshToken: model.thumbRefreshToken,
                                 onThumbnail: { image in
                                     guard item.footage.mediaKind == .image else { return }
+                                    if let existing = item.footage.phash, !existing.isEmpty { return }
                                     let hash = ThumbnailService.perceptualHash(image)
                                     model.rememberPhash(
                                         id: item.id,

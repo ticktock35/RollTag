@@ -83,18 +83,26 @@ final class AppModel {
     var warehouses: [WarehouseRuntime] = []
     var sidebarSelection: SidebarSelection = .collection(.all) {
         didSet {
+            // 倉庫沒接上的行程不打開：地圖縮圖要從倉庫讀，離開時也會寫鏡頭位置。
+            if case .itinerary(let warehouseID, _) = sidebarSelection, sidebarSelection != oldValue,
+               !ItineraryOfflinePolicy.canOpen(warehouseOnline: isWarehouseOnline(warehouseID)) {
+                sidebarSelection = oldValue
+                explainOfflineItinerary(warehouseID: warehouseID)
+                return
+            }
             if case .itinerary(let warehouseID, let itineraryID) = oldValue, sidebarSelection != oldValue {
-                persistItineraryMapRegion(
-                    warehouseID: warehouseID,
-                    itineraryID: itineraryID,
-                    region: itineraryMapRegionDraft
-                )
+                persistItineraryMapRegion(warehouseID: warehouseID, itineraryID: itineraryID)
             }
             itineraryGapPreview = nil
             if isShowingItineraryMap {
-                playback.unload()
+                presentFocusedMedia()
             } else {
                 isPinningItineraryLocation = false
+                // ⌘T 後播放在媒體庫那台；全螢幕中離開行程，先退出全螢幕再換回來，畫面才不會被拆在兩個視窗。
+                if dualScreenItineraryMapOnPrimary, playback.isFullscreen {
+                    playback.exitFullscreen()
+                }
+                dualScreenItineraryMapOnPrimary = false
             }
             syncWorkFolders(from: sidebarSelection)
             rebuildVisibleResults()
@@ -132,6 +140,8 @@ final class AppModel {
     var showHelp = false
     var showSettings = false
     var isDualScreen = false
+    /// 雙螢幕看行程時，⌘T 把地圖放到主要顯示器、播放區放到清單那一台。
+    var dualScreenItineraryMapOnPrimary = false
     var openPlayerStage = false
     var attachedDisplays: [DisplayLayout.Screen] = []
     private var savedLibraryFrame: NSRect?
@@ -150,8 +160,15 @@ final class AppModel {
     var missingLocalModelPrompt: MissingLocalModelPrompt?
     var folderTimeOffsetPrompt: FolderTimeOffsetPrompt?
     var itineraryRenamePrompt: ItineraryRenamePrompt?
+    var pendingItineraryDelete: ItineraryDeletePrompt?
     var itineraryRenameDraft = ""
-    var itineraryMapRegionDraft: FittedMapRegion?
+    var itineraryMapRegionDraft: FittedMapRegion? {
+        didSet {
+            if itineraryMapRegionDraft == nil { itineraryMapRegionDraftID = nil }
+        }
+    }
+    /// 草稿是哪一趟行程的。
+    @ObservationIgnored private var itineraryMapRegionDraftID: UUID?
     private var pendingAINovelTags: [UUID: [TagAssignment]] = [:]
     private var pendingAIBeforeKeys: [UUID: Set<String>] = [:]
     private var pendingAIReplacedTags: [UUID: [TagAssignment]] = [:]
@@ -162,6 +179,13 @@ final class AppModel {
     var itineraryGapPreview: ItineraryGapPreview?
     var itineraryMapFocusToken = UUID()
     var itineraryMapFocusRegion: FittedMapRegion?
+    /// Warehouse whose eject is under way (spinner on its row).
+    private(set) var ejectInProgressIDs: Set<UUID> = []
+    /// Volume of each online warehouse, refreshed whenever online state changes. Drives the eject button.
+    private(set) var warehouseVolumes: [UUID: WarehouseVolume] = [:]
+    /// Warehouses the user ejected in RollTag (⏏), with the volume they were on. Memory only: a restart,
+    /// 「重新連上」, or that volume mounting again brings them back. Nothing else does.
+    private(set) var manuallyEjected: [UUID: ReleasedWarehouse] = [:]
     let playback = PreviewPlayback()
 
     let catalog: TagCatalog
@@ -173,6 +197,18 @@ final class AppModel {
     private let placeLookup = PlaceNameLookup()
     private let volumeMonitor = VolumeMonitor()
     private var databases: [UUID: WarehouseDatabase] = [:]
+    /// Warehouses whose files RollTag is letting go of for an eject in progress. Treated as offline.
+    private var ejectingWarehouseIDs: Set<UUID> = []
+    /// Shown as offline for an eject, but scans may still be finishing: keep the database open until they stop.
+    private var ejectHoldingFilesIDs: Set<UUID> = []
+    /// Warehouses whose reconcile is running right now (WarehouseRuntime.isReconciling resets when offline).
+    private var activeReconcileIDs: Set<UUID> = []
+    /// Eject status (done, still scanning) that scans finishing in other warehouses must not wipe.
+    private var stickyStatusMessage: String?
+    /// Footage the running AI tagging pass works on. Empty when AI tagging is idle.
+    private var aiTaggingFootageIDs: Set<UUID> = []
+    private let ejectAbortFlags = WarehouseAbortFlags()
+    private var securityScopes: [UUID: URL] = [:]
     private var lastProgressPublish: TimeInterval = 0
     private var keyMonitor: Any?
     private var fullscreenObserver: NSObjectProtocol?
@@ -275,7 +311,11 @@ final class AppModel {
     }
 
     func presentFocusedMedia() {
-        if isShowingItineraryMap {
+        if ItineraryPlayerPlacement.playerShowsMap(isItinerary: isShowingItineraryMap, isDualScreen: isDualScreen) {
+            playback.unload()
+            return
+        }
+        if isShowingItineraryMap, let focused = focusedFootage, let members = currentItinerary?.memberIDs, !members.contains(focused.id) {
             playback.unload()
             return
         }
@@ -406,6 +446,7 @@ final class AppModel {
             original: pair.original
         )
         addTags([TagAssignment.retouch], to: [pair.edited.id])
+        refreshItineraryMapSnapshot()
         statusMessage = String(localized: "retouch.confirmed")
     }
 
@@ -421,6 +462,7 @@ final class AppModel {
             return
         }
         rebuildVisibleResults()
+        refreshItineraryMapSnapshot()
         statusMessage = String(localized: "retouch.declined")
     }
 
@@ -477,9 +519,19 @@ final class AppModel {
         refreshOnlineState()
         LocalAIStore.cleanupLegacyJoyTagIfNeeded()
         reloadFootage()
-        volumeMonitor.start { [weak self] in
+        volumeMonitor.start { [weak self] event in
             Task { @MainActor in
                 guard let self else { return }
+                switch event {
+                case .mounted(let volumeURL):
+                    self.reconnectEjected(onMounted: WarehouseEject.volumeKey(forMounted: volumeURL))
+                case .unmounted(let volumeURL):
+                    // The volume is gone, so only its path is known now.
+                    self.manuallyEjected = WarehouseEject.markingUnmounted(
+                        self.manuallyEjected,
+                        unmounted: volumeURL.map { VolumeKey(path: $0.path) }
+                    )
+                }
                 self.refreshOnlineState()
                 self.reloadFootage()
                 if Date() < self.suppressVolumeReconcileUntil { return }
@@ -506,10 +558,21 @@ final class AppModel {
     }
 
     func refreshOnlineState() {
+        if !manuallyEjected.isEmpty {
+            // A released warehouse whose folder disappeared has seen its volume unmount, notification or not.
+            let gone = Set(preference.warehouses.filter { manuallyEjected[$0.id] != nil && !store.isOnline($0) }.map(\.id))
+            if !gone.isEmpty {
+                manuallyEjected = WarehouseEject.markingUnmounted(manuallyEjected, unmounted: nil, folderGone: gone)
+            }
+        }
         warehouses = preference.warehouses.map { item in
             let existing = warehouses.first(where: { $0.id == item.id })
-            let online = store.isOnline(item)
-            if online { store.startAccessing(item) }
+            let online = isAvailable(item)
+            if online {
+                beginSecurityScope(item)
+            } else if !ejectHoldingFilesIDs.contains(item.id) {
+                releaseFiles(of: item.id)
+            }
             if let existing {
                 return existing.updating(isOnline: online)
             }
@@ -524,6 +587,376 @@ final class AppModel {
                 declinedRetouchIDs: RetouchStore.load(root: item.url)
             )
         }
+        refreshWarehouseVolumes()
+        // 直接拔線時沒有退出流程幫忙換選取；正在看的行程倉庫離線了，就換到「全部」，也不寫回鏡頭位置。
+        let offlineIDs = Set(warehouses.filter { !$0.isOnline }.map(\.id))
+        if let fallback = ItineraryOfflinePolicy.fallbackSelection(sidebarSelection, offlineWarehouseIDs: offlineIDs) {
+            sidebarSelection = fallback
+        }
+        if let pending = pendingItineraryDelete, offlineIDs.contains(pending.warehouseID) {
+            pendingItineraryDelete = nil
+        }
+        if let prompt = itineraryRenamePrompt, offlineIDs.contains(prompt.warehouseID) {
+            itineraryRenamePrompt = nil
+        }
+    }
+
+    /// Online in RollTag: the folder is there, the user has not ejected it, and no eject is under way.
+    private func isAvailable(_ item: WarehousePreference) -> Bool {
+        WarehouseEject.isAvailable(
+            item.id,
+            folderExists: store.isOnline(item),
+            ejected: ejectingWarehouseIDs.union(manuallyEjected.keys)
+        )
+    }
+
+    private func beginSecurityScope(_ item: WarehousePreference) {
+        guard securityScopes[item.id] == nil else { return }
+        guard let url = store.securityScopedURL(for: item) else { return }
+        if url.startAccessingSecurityScopedResource() {
+            securityScopes[item.id] = url
+        }
+    }
+
+    /// Closes the database and ends security-scoped access. Reopened by `openDatabase` when the warehouse is back.
+    private func releaseFiles(of id: UUID) {
+        if let db = databases.removeValue(forKey: id) {
+            db.close()
+        }
+        if let url = securityScopes.removeValue(forKey: id) {
+            url.stopAccessingSecurityScopedResource()
+        }
+    }
+
+    private func refreshWarehouseVolumes() {
+        var next: [UUID: WarehouseVolume] = [:]
+        for warehouse in warehouses where warehouse.isOnline {
+            if let volume = WarehouseEject.volume(for: warehouse.preference.url) {
+                next[warehouse.id] = volume
+            }
+        }
+        if next != warehouseVolumes {
+            warehouseVolumes = next
+        }
+    }
+
+    // MARK: - Eject
+
+    /// ⏏ on the row: online, on a non-boot volume. Ejecting only makes RollTag let go of this warehouse.
+    func showsEjectButton(for warehouse: WarehouseRuntime) -> Bool {
+        warehouse.isOnline && warehouseVolumes[warehouse.id]?.canEject == true
+    }
+
+    /// 「重新連上」 replaces ⏏ on a warehouse the user ejected in RollTag.
+    func isManuallyEjected(_ warehouseID: UUID) -> Bool {
+        manuallyEjected[warehouseID] != nil
+    }
+
+    var isEjecting: Bool { !ejectInProgressIDs.isEmpty }
+
+    /// How long eject results stay in the status line.
+    static let ejectStatusSeconds = 15.0
+
+    func isEjectingWarehouse(_ warehouseID: UUID) -> Bool {
+        ejectInProgressIDs.contains(warehouseID)
+    }
+
+    private var selectedWarehouse: WarehouseRuntime? {
+        guard let id = WarehouseEject.warehouseID(of: sidebarSelection) else { return nil }
+        return warehouses.first(where: { $0.id == id })
+    }
+
+    /// Warehouse menu item: 「退出所選倉庫」, or 「重新連上所選倉庫」 for one ejected in RollTag.
+    var selectedWarehouseMenuTitle: String {
+        if let warehouse = selectedWarehouse, isManuallyEjected(warehouse.id) {
+            return String(localized: "warehouse.reconnect.menu")
+        }
+        return String(localized: "warehouse.eject.menu")
+    }
+
+    var canEjectOrReconnectSelectedWarehouse: Bool {
+        guard !isEjecting, let warehouse = selectedWarehouse else { return false }
+        return isManuallyEjected(warehouse.id) || showsEjectButton(for: warehouse)
+    }
+
+    /// Menu item / ⌘E. Typing ⌘E inside the search field or notes does nothing.
+    func ejectOrReconnectSelectedWarehouse() {
+        let isKeyEquivalent = NSApp.currentEvent?.type == .keyDown
+        if WarehouseEject.ignoresMenuEject(isKeyEquivalent: isKeyEquivalent, firstResponder: NSApp.keyWindow?.firstResponder) {
+            return
+        }
+        guard canEjectOrReconnectSelectedWarehouse, let warehouse = selectedWarehouse else { return }
+        if isManuallyEjected(warehouse.id) {
+            reconnectWarehouse(warehouse.id)
+        } else {
+            requestEject(warehouseID: warehouse.id)
+        }
+    }
+
+    func requestEject(warehouseID: UUID) {
+        guard !isEjecting, let warehouse = warehouses.first(where: { $0.id == warehouseID }),
+              showsEjectButton(for: warehouse)
+        else { return }
+        if let refusal = ejectRefusal(warehouse) {
+            showTemporaryStatus(refusal)
+            return
+        }
+        Task { await releaseWarehouse(warehouseID) }
+    }
+
+    /// 「重新連上」: RollTag reads the warehouse again (if its folder is there) and rescans it.
+    func reconnectWarehouse(_ warehouseID: UUID) {
+        guard manuallyEjected.removeValue(forKey: warehouseID) != nil,
+              let warehouse = warehouses.first(where: { $0.id == warehouseID })
+        else { return }
+        unblockThumbnails(warehouseID)
+        refreshOnlineState()
+        reloadFootage()
+        thumbRefreshToken += 1
+        let name = warehouse.preference.name
+        if warehouses.first(where: { $0.id == warehouseID })?.isOnline == true {
+            showTemporaryStatus(String(format: String(localized: "warehouse.reconnect.done"), locale: .current, name))
+            Task { await reconcile(warehouseID: warehouseID) }
+        } else {
+            showTemporaryStatus(String(format: String(localized: "warehouse.reconnect.missing"), locale: .current, name))
+        }
+    }
+
+    /// Reasons not to start: a trim export is writing, or AI tagging runs / waits for confirmation on this
+    /// warehouse's clips. AI work in other warehouses is left alone.
+    private func ejectRefusal(_ warehouse: WarehouseRuntime) -> String? {
+        let name = warehouse.preference.name
+        let aiTagging = isBusy && !aiTaggingFootageIDs.isEmpty
+        if isBusy, !aiTagging {
+            return String(format: String(localized: "warehouse.eject.busy"), locale: .current, name)
+        }
+        let warehouseOf: (UUID) -> UUID? = { [self] id in footage(id: id)?.warehouseID }
+        let pendingIDs = Set(pendingAINovelTags.keys).union(pendingAIReplacedTags.keys).union(pendingAIBeforeKeys.keys)
+        let block = WarehouseEject.aiBlock(
+            ejected: [warehouse.id],
+            runningWarehouseIDs: aiTaggingFootageIDs.compactMap(warehouseOf),
+            pendingWarehouseIDs: pendingIDs.compactMap(warehouseOf),
+            pendingConfirmation: pendingAIConfirmation
+        )
+        switch block {
+        case .running:
+            return String(format: String(localized: "warehouse.eject.aiRunning"), locale: .current, name)
+        case .pendingConfirmation:
+            return String(format: String(localized: "warehouse.eject.aiPending"), locale: .current, name)
+        case nil:
+            return nil
+        }
+    }
+
+    /// Eject status that scans in other warehouses don't wipe. With `seconds` it clears itself;
+    /// without, it stays until the eject replaces it (progress).
+    private func setStickyStatus(_ message: String, seconds: Double? = nil) {
+        stickyStatusMessage = message
+        statusMessage = message
+        guard let seconds else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard let self, self.stickyStatusMessage == message else { return }
+            self.stickyStatusMessage = nil
+            if self.statusMessage == message {
+                self.statusMessage = ""
+            }
+        }
+    }
+
+    private func ejectCandidates() -> [EjectCandidate] {
+        warehouses.map { warehouse in
+            EjectCandidate(
+                id: warehouse.id,
+                name: warehouse.preference.name,
+                isOnline: warehouse.isOnline,
+                volume: warehouseVolumes[warehouse.id]?.key
+            )
+        }
+    }
+
+    /// Lets go of every file RollTag holds in this one warehouse. Never unmounts anything: other warehouses on
+    /// the same disk stay online, and the disk itself is ejected in Finder. `requestEject` checks the ⏏ policy
+    /// (boot disk never) before calling this; tests call it directly.
+    func releaseWarehouse(_ warehouseID: UUID) async {
+        guard !isEjecting, let warehouse = warehouses.first(where: { $0.id == warehouseID }), warehouse.isOnline,
+              let volume = warehouseVolumes[warehouseID]
+        else { return }
+        if let refusal = ejectRefusal(warehouse) {
+            showTemporaryStatus(refusal)
+            return
+        }
+        let ids: Set<UUID> = [warehouseID]
+        let name = warehouse.preference.name
+        let root = warehouse.preference.url
+        let interruptedScan = activeReconcileIDs.contains(warehouseID)
+        stickyStatusMessage = nil
+        ejectInProgressIDs = ids
+        setStickyStatus(String(format: String(localized: "warehouse.eject.progress"), locale: .current, name))
+
+        // Selection first, while the warehouse is still online: leaving an itinerary (sidebarSelection didSet)
+        // writes its map region to itineraries.json.
+        if let fallback = WarehouseEject.fallbackSelection(sidebarSelection, ejected: ids) {
+            sidebarSelection = fallback
+        }
+        dropPrompts(for: ids)
+
+        // From here on it counts as offline, so focus, the player, hover autoplay, trim and the duplicates
+        // player cannot open its files again. The database stays open until its scan has stopped.
+        ejectHoldingFilesIDs = ids
+        ejectingWarehouseIDs.formUnion(ids)
+        ejectAbortFlags.insert([warehouseID])
+        ThumbnailWriteGate.shared.block(root: root)
+        refreshOnlineState()
+        reloadFootage()
+        thumbRefreshToken += 1
+        releasePlayback(for: ids, root: root)
+
+        let idle = await waitForWarehouseScans(ids, timeout: 20)
+        ejectHoldingFilesIDs = []
+        guard idle else {
+            restoreAfterEject(warehouseID, rescan: interruptedScan)
+            setStickyStatus(
+                String(format: String(localized: "warehouse.eject.stillScanning"), locale: .current, name),
+                seconds: Self.ejectStatusSeconds
+            )
+            return
+        }
+
+        // Close the SQLite file (WAL checkpointed), end security-scoped access, and check the player once more.
+        releaseFiles(of: warehouseID)
+        releasePlayback(for: ids, root: root)
+        manuallyEjected[warehouseID] = ReleasedWarehouse(volume: volume.key)
+        ejectingWarehouseIDs.remove(warehouseID)
+        ejectAbortFlags.remove([warehouseID])
+        ejectInProgressIDs = []
+        refreshOnlineState()
+        reloadFootage()
+
+        let message: String
+        // The ejected warehouse is offline now, so its volume is no longer listed: use the one captured above.
+        let candidates = ejectCandidates().map { candidate in
+            var candidate = candidate
+            if candidate.id == warehouseID { candidate.volume = volume.key }
+            return candidate
+        }
+        switch WarehouseEject.result(target: warehouseID, candidates: candidates) {
+        case .safeToEjectInFinder:
+            message = String(format: String(localized: "warehouse.eject.done"), locale: .current, name)
+        case .siblingsStillOnline(let siblings):
+            let names = WarehouseEject.quotedNames(
+                siblings,
+                quote: String(localized: "warehouse.eject.nameQuote"),
+                separator: String(localized: "warehouse.eject.nameSeparator")
+            )
+            message = String(format: String(localized: "warehouse.eject.doneSiblings"), locale: .current, name, names)
+        }
+        setStickyStatus(message, seconds: Self.ejectStatusSeconds)
+    }
+
+    /// Back online after a cancelled eject. A scan that ignored the stop request keeps its abort flag until it
+    /// exits, so its partial results are dropped; then the warehouse is rescanned.
+    private func restoreAfterEject(_ warehouseID: UUID, rescan: Bool) {
+        let stillRunning = activeReconcileIDs.contains(warehouseID)
+        if !stillRunning {
+            ejectAbortFlags.remove([warehouseID])
+        }
+        ejectingWarehouseIDs.remove(warehouseID)
+        ejectHoldingFilesIDs = []
+        ejectInProgressIDs = []
+        unblockThumbnails(warehouseID)
+        refreshOnlineState()
+        reloadFootage()
+        thumbRefreshToken += 1
+        guard rescan || stillRunning else { return }
+        Task {
+            while activeReconcileIDs.contains(warehouseID) {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            ejectAbortFlags.remove([warehouseID])
+            await reconcile(warehouseID: warehouseID)
+        }
+    }
+
+    /// A volume mounted again after it was seen unmounted: warehouses released from it come back.
+    /// Other volumes, and remounts with no unmount seen (sleep / wake), bring nothing back.
+    private func reconnectEjected(onMounted volume: VolumeKey?) {
+        for id in WarehouseEject.reconnectedByMount(volume, released: manuallyEjected) {
+            manuallyEjected[id] = nil
+            unblockThumbnails(id)
+        }
+    }
+
+    private func unblockThumbnails(_ warehouseID: UUID) {
+        guard let item = preference.warehouses.first(where: { $0.id == warehouseID }) else { return }
+        ThumbnailWriteGate.shared.unblock(root: item.url)
+    }
+
+    /// Why an offline warehouse's itineraries are closed: released in RollTag, or really unplugged.
+    func itineraryUnavailableReason(warehouseID: UUID) -> ItineraryUnavailableReason {
+        WarehouseEject.itineraryUnavailableReason(releasedInRollTag: isManuallyEjected(warehouseID))
+    }
+
+    private func showItineraryRefusal(warehouseID: UUID, _ key: KeyPath<ItineraryUnavailableReason, String>) {
+        let reason = itineraryUnavailableReason(warehouseID: warehouseID)
+        showTemporaryStatus(String(localized: String.LocalizationValue(reason[keyPath: key])))
+    }
+
+    func itineraryOfflineMenuText(_ warehouse: WarehouseRuntime) -> String {
+        String(localized: String.LocalizationValue(itineraryUnavailableReason(warehouseID: warehouse.id).menuKey))
+    }
+
+    private func waitForWarehouseScans(_ ids: Set<UUID>, timeout: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if activeReconcileIDs.isDisjoint(with: ids) { return true }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return false
+    }
+
+    /// Unloads the player (also fullscreen and the dual-screen stage) and closes trim when they show media from
+    /// the warehouse.
+    private func releasePlayback(for ids: Set<UUID>, root: URL) {
+        let inWarehouse: (URL) -> Bool = { WarehouseEject.isURL($0, inside: root) }
+        if let media = playback.media, inWarehouse(media.url) {
+            playback.unload()
+        }
+        if let session = trimSession, ids.contains(session.warehouseID) || inWarehouse(session.url) {
+            trimSession = nil
+        }
+        let ejectedFootage: (UUID) -> Bool = { [self] id in
+            guard let footage = footage(id: id) else { return false }
+            return ids.contains(footage.warehouseID)
+        }
+        if let focused = focusedFootageID, ejectedFootage(focused) {
+            focusedFootageID = nil
+        }
+        let kept = selectedIDs.filter { !ejectedFootage($0) }
+        if kept.count != selectedIDs.count {
+            selectedIDs = kept
+        }
+    }
+
+    /// Prompts that would write into an ejected warehouse are closed without saving.
+    private func dropPrompts(for ids: Set<UUID>) {
+        if let pending = duplicatePendingDelete, ids.contains(pending.warehouseID) {
+            duplicatePendingDelete = nil
+        }
+        if let prompt = folderTimeOffsetPrompt, ids.contains(prompt.warehouseID) {
+            folderTimeOffsetPrompt = nil
+        }
+        if let prompt = itineraryRenamePrompt, ids.contains(prompt.warehouseID) {
+            itineraryRenamePrompt = nil
+        }
+        if let pending = pendingItineraryDelete, ids.contains(pending.warehouseID) {
+            pendingItineraryDelete = nil
+        }
+        if let pending = pendingMissingDeleteIDs,
+           pending.contains(where: { footage(id: $0).map { ids.contains($0.warehouseID) } ?? false }) {
+            pendingMissingDeleteIDs = nil
+        }
+        isPinningItineraryLocation = false
     }
 
     func addWarehouse(url: URL) {
@@ -784,8 +1217,11 @@ final class AppModel {
     }
 
     func removeWarehouse(id: UUID) {
+        if manuallyEjected.removeValue(forKey: id) != nil {
+            unblockThumbnails(id)
+        }
         preference = store.removeWarehouse(id: id, from: preference)
-        databases[id] = nil
+        releaseFiles(of: id)
         persistPreference()
         refreshOnlineState()
     }
@@ -982,6 +1418,48 @@ final class AppModel {
     private(set) var itineraryMapPins: [ItineraryMapPin] = []
     private(set) var itineraryRouteSegments: [ItineraryRoute.Segment] = []
     private(set) var itineraryFitCoordinates: [(latitude: Double, longitude: Double)] = []
+    /// 地標或路線真的變了才加一。地圖只比這個數字，不用每次把上千個地標串成字串比對。
+    private(set) var itineraryMapRevision = 0
+    /// 在地圖上點地標選的，地圖已經看得到它，不必再移動鏡頭。
+    @ObservationIgnored var itineraryMapSelectionFromMap = false
+    @ObservationIgnored private var itineraryGuessCache: (key: Int, context: ItineraryGuessContext)?
+
+    /// 一趟行程的推測位置只算一次。資料欄每次重畫都會問好幾次，不能每次重算整趟。
+    private func itineraryGuessContext(itinerary: ItineraryRecord, warehouse: WarehouseRuntime) -> ItineraryGuessContext {
+        var hasher = Hasher()
+        hasher.combine(itinerary.id)
+        hasher.combine(itinerary.memberIDs)
+        hasher.combine(itinerary.gpxFilename)
+        hasher.combine(warehouse.declinedRetouchIDs)
+        if itinerary.source == .gpx {
+            hasher.combine(warehouse.gpx.offsets)
+            let track = ItineraryMapBuilder.fallbackGPX(itinerary: itinerary, warehouse: warehouse)
+            hasher.combine(track?.points.count)
+            hasher.combine(track?.points.first?.time)
+            hasher.combine(track?.points.last?.time)
+        }
+        for id in itinerary.memberIDs {
+            guard let footage = warehouse.footageByID[id] else { continue }
+            hasher.combine(footage.status)
+            hasher.combine(footage.latitude)
+            hasher.combine(footage.longitude)
+            hasher.combine(footage.altitude)
+            hasher.combine(footage.capturedAtHasTimeZone)
+            hasher.combine(footage.hasRetouchTag)
+            hasher.combine(footage.captureMetadata.resolvedGPSSource?.rawValue)
+            hasher.combine(footage.phash)
+            hasher.combine(footage.capturedAt)
+            hasher.combine(footage.capturedAtLocal)
+            hasher.combine(footage.relativePath)
+        }
+        let key = hasher.finalize()
+        if let cached = itineraryGuessCache, cached.key == key {
+            return cached.context
+        }
+        let context = ItineraryMapBuilder.guessContext(itinerary: itinerary, warehouse: warehouse)
+        itineraryGuessCache = (key, context)
+        return context
+    }
 
     private static func itineraryPinOrder(_ lhs: ItineraryMapPin, _ rhs: ItineraryMapPin) -> Bool {
         switch (lhs.capturedAt, rhs.capturedAt) {
@@ -1005,20 +1483,25 @@ final class AppModel {
                 itineraryMapPins = []
                 itineraryRouteSegments = []
                 itineraryFitCoordinates = []
+                itineraryMapRevision += 1
             }
+            itineraryGuessCache = nil
             return
         }
         let pins = ItineraryMapBuilder.pins(
             itinerary: itinerary,
             warehouse: warehouse,
-            preview: itineraryGapPreview
+            preview: itineraryGapPreview,
+            context: itineraryGuessContext(itinerary: itinerary, warehouse: warehouse)
         )
+        guard pins != itineraryMapPins else { return }
         let path = pins.sorted(by: Self.itineraryPinOrder).map {
             ItineraryRoute.TimedPoint(latitude: $0.latitude, longitude: $0.longitude, time: $0.capturedAt)
         }
         itineraryMapPins = pins
         itineraryRouteSegments = ItineraryRoute.segments(connecting: path)
         itineraryFitCoordinates = ItineraryRoute.coordinatesForFit(from: path)
+        itineraryMapRevision += 1
     }
 
     var showsItineraryLocationActions: Bool {
@@ -1124,7 +1607,8 @@ final class AppModel {
         guard let record = ItineraryBuilder.buildTimeline(
             name: name,
             folder: folder,
-            footage: warehouse.footage
+            footage: warehouse.footage,
+            declinedRetouchIDs: warehouse.declinedRetouchIDs
         ) else {
             statusMessage = String(localized: "itinerary.timeline.noGPS")
             return
@@ -1140,11 +1624,11 @@ final class AppModel {
         )
     }
 
-    func openItinerary(warehouseID: UUID, itineraryID: UUID) {
-        sidebarSelection = .itinerary(warehouseID, itineraryID)
-    }
-
     func beginRenameItinerary(warehouseID: UUID, itineraryID: UUID) {
+        guard ItineraryOfflinePolicy.canRename(warehouseOnline: isWarehouseOnline(warehouseID)) else {
+            showItineraryRefusal(warehouseID: warehouseID, \.editRefusedKey)
+            return
+        }
         guard let itinerary = warehouses.first(where: { $0.id == warehouseID })?.itineraries.first(where: { $0.id == itineraryID }) else {
             return
         }
@@ -1161,44 +1645,150 @@ final class AppModel {
         let trimmed = itineraryRenameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         itineraryRenamePrompt = nil
         guard !trimmed.isEmpty else { return }
+        guard ItineraryOfflinePolicy.canRename(warehouseOnline: isWarehouseOnline(prompt.warehouseID)) else {
+            showItineraryRefusal(warehouseID: prompt.warehouseID, \.editRefusedKey)
+            return
+        }
         guard let index = warehouses.firstIndex(where: { $0.id == prompt.warehouseID }) else { return }
         var items = warehouses[index].itineraries
         guard let itemIndex = items.firstIndex(where: { $0.id == prompt.itineraryID }) else { return }
         let others = items.filter { $0.id != prompt.itineraryID }
         items[itemIndex].name = ItineraryBuilder.uniqueName(trimmed, existing: others)
-        persistItineraries(items, warehouseID: prompt.warehouseID)
+        guard persistItineraries(items, warehouseID: prompt.warehouseID) else { return }
         statusMessage = String(localized: "itinerary.renamed")
     }
 
     func rememberItineraryMapRegion(_ region: FittedMapRegion) {
         guard region.isUsable else { return }
         itineraryMapRegionDraft = region
+        itineraryMapRegionDraftID = currentItinerary?.id
+    }
+
+    /// 這趟行程還沒存起來的鏡頭位置。草稿是別趟的就不算。
+    func itineraryMapRegionDraft(for itineraryID: UUID?) -> FittedMapRegion? {
+        guard let itineraryID, itineraryMapRegionDraftID == itineraryID else { return nil }
+        return itineraryMapRegionDraft
     }
 
     func persistItineraryMapRegion(warehouseID: UUID, itineraryID: UUID, region: FittedMapRegion? = nil) {
-        guard let region = region ?? itineraryMapRegionDraft, region.isUsable else { return }
+        // 草稿只存回它所屬的那一趟，別趟的草稿不能寫進來。
+        let ownsDraft = itineraryMapRegionDraftID == itineraryID
+        guard let region = region ?? (ownsDraft ? itineraryMapRegionDraft : nil), region.isUsable else { return }
+        guard ItineraryOfflinePolicy.canPersistMapRegion(warehouseOnline: isWarehouseOnline(warehouseID)) else {
+            if ownsDraft { itineraryMapRegionDraft = nil }
+            return
+        }
         guard let index = warehouses.firstIndex(where: { $0.id == warehouseID }) else { return }
         var items = warehouses[index].itineraries
         guard let itemIndex = items.firstIndex(where: { $0.id == itineraryID }) else { return }
         if items[itemIndex].savedMapRegion == region {
-            itineraryMapRegionDraft = nil
+            if ownsDraft { itineraryMapRegionDraft = nil }
             return
         }
         items[itemIndex].savedMapRegion = region
         persistItineraries(items, warehouseID: warehouseID, rebuild: false)
-        itineraryMapRegionDraft = nil
+        if ownsDraft { itineraryMapRegionDraft = nil }
     }
 
-    func deleteItinerary(warehouseID: UUID, itineraryID: UUID) {
-        guard let index = warehouses.firstIndex(where: { $0.id == warehouseID }) else { return }
+    func isWarehouseOnline(_ warehouseID: UUID) -> Bool {
+        warehouses.first(where: { $0.id == warehouseID })?.isOnline ?? false
+    }
+
+    func canDeleteItinerary(warehouseID: UUID) -> Bool {
+        ItineraryOfflinePolicy.canDelete(warehouseOnline: isWarehouseOnline(warehouseID))
+    }
+
+    func canRenameItinerary(warehouseID: UUID) -> Bool {
+        ItineraryOfflinePolicy.canRename(warehouseOnline: isWarehouseOnline(warehouseID))
+    }
+
+    /// 側欄選著、倉庫也接著的行程。「倉庫」選單的「刪除行程…」和 ⌫ / ⌘⌫ 用。
+    var selectedDeletableItinerary: (warehouseID: UUID, itineraryID: UUID)? {
+        guard case .itinerary(let warehouseID, let itineraryID) = sidebarSelection,
+              canDeleteItinerary(warehouseID: warehouseID),
+              warehouses.first(where: { $0.id == warehouseID })?.itineraries.contains(where: { $0.id == itineraryID }) == true
+        else { return nil }
+        return (warehouseID, itineraryID)
+    }
+
+    /// 點了離線倉庫的行程。說清楚是哪顆碟沒接上。
+    func explainOfflineItinerary(warehouseID: UUID) {
+        guard let warehouse = warehouses.first(where: { $0.id == warehouseID }) else { return }
+        let reason = itineraryUnavailableReason(warehouseID: warehouseID)
+        // Released with ⏏: the disk is still there, so name the warehouse, not a disk that "isn't connected".
+        let name = reason == .releasedInRollTag ? warehouse.preference.name : ItineraryOfflinePolicy.diskName(
+            warehousePath: warehouse.preference.path,
+            warehouseName: warehouse.preference.name,
+            knownVolumeName: warehouseVolumes[warehouseID]?.name
+        )
+        showTemporaryStatus(String(format: String(localized: String.LocalizationValue(reason.openRefusedKey)), locale: .current, name))
+    }
+
+    func itineraryOfflineHelp(_ warehouse: WarehouseRuntime) -> String {
+        if itineraryUnavailableReason(warehouseID: warehouse.id) == .releasedInRollTag {
+            return String(localized: "itinerary.released.menu")
+        }
+        return String(format: String(localized: "itinerary.offline.help"), locale: .current, warehouse.preference.name)
+    }
+
+    /// 右鍵、選單或 ⌫ 都先到這裡：倉庫離線就說明，接著的話先問。
+    func requestDeleteItinerary(warehouseID: UUID, itineraryID: UUID) {
+        guard canDeleteItinerary(warehouseID: warehouseID) else {
+            showItineraryRefusal(warehouseID: warehouseID, \.deleteRefusedKey)
+            return
+        }
+        guard let itinerary = warehouses.first(where: { $0.id == warehouseID })?.itineraries.first(where: { $0.id == itineraryID }) else {
+            return
+        }
+        pendingItineraryDelete = ItineraryDeletePrompt(warehouseID: warehouseID, itineraryID: itineraryID, name: itinerary.name)
+    }
+
+    func requestDeleteSelectedItinerary() {
+        guard case .itinerary(let warehouseID, let itineraryID) = sidebarSelection else { return }
+        requestDeleteItinerary(warehouseID: warehouseID, itineraryID: itineraryID)
+    }
+
+    func confirmPendingItineraryDelete() {
+        guard let pending = pendingItineraryDelete else { return }
+        pendingItineraryDelete = nil
+        deleteItinerary(warehouseID: pending.warehouseID, itineraryID: pending.itineraryID)
+    }
+
+    func cancelPendingItineraryDelete() {
+        pendingItineraryDelete = nil
+    }
+
+    func itineraryDeleteTitle(_ prompt: ItineraryDeletePrompt) -> String {
+        String(format: String(localized: "itinerary.delete.confirmTitle"), locale: .current, prompt.name)
+    }
+
+    /// 只拿掉 itineraries.json 裡這一筆。照片、影片、匯入的 GPX、資料庫裡已寫入的位置都不動。
+    @discardableResult
+    func deleteItinerary(warehouseID: UUID, itineraryID: UUID) -> Bool {
+        guard canDeleteItinerary(warehouseID: warehouseID) else {
+            showItineraryRefusal(warehouseID: warehouseID, \.deleteRefusedKey)
+            return false
+        }
+        guard let index = warehouses.firstIndex(where: { $0.id == warehouseID }) else { return false }
         var items = warehouses[index].itineraries
+        guard let record = items.first(where: { $0.id == itineraryID }) else { return false }
         items.removeAll { $0.id == itineraryID }
-        persistItineraries(items, warehouseID: warehouseID)
+        // 草稿是這一趟的就丟掉，離開時才不會把它寫回去。
+        if itineraryMapRegionDraftID == itineraryID {
+            itineraryMapRegionDraft = nil
+        }
+        if itineraryRenamePrompt?.itineraryID == itineraryID {
+            itineraryRenamePrompt = nil
+        }
+        guard persistItineraries(items, warehouseID: warehouseID, failureFormat: "itinerary.delete.failed", name: record.name) else {
+            return false
+        }
         if case .itinerary(let selectedWarehouse, let selectedID) = sidebarSelection,
            selectedWarehouse == warehouseID, selectedID == itineraryID {
             sidebarSelection = .warehouse(warehouseID)
         }
-        statusMessage = String(localized: "itinerary.deleted")
+        statusMessage = String(format: String(localized: "itinerary.deletedNamed"), locale: .current, record.name)
+        return true
     }
 
     func itineraryDisplayName(warehouseID: UUID, itineraryID: UUID) -> String {
@@ -1215,6 +1805,7 @@ final class AppModel {
     }
 
     func selectItineraryPin(_ id: UUID) {
+        itineraryMapSelectionFromMap = focusedFootageID != id
         selectedIDs = [id]
         focusedFootageID = id
         presentFocusedMedia()
@@ -1322,7 +1913,8 @@ final class AppModel {
             footage: warehouse.footage,
             track: imported.track,
             assignments: warehouse.gpx.assignments,
-            offsets: warehouse.gpx.offsets
+            offsets: warehouse.gpx.offsets,
+            declinedRetouchIDs: warehouse.declinedRetouchIDs
         )
         appendItinerary(record, warehouseID: warehouseID)
         sidebarSelection = .itinerary(warehouseID, record.id)
@@ -1340,14 +1932,7 @@ final class AppModel {
               let warehouse = warehouses.first(where: { $0.id == warehouseID }),
               let itinerary = warehouse.itineraries.first(where: { $0.id == itineraryID })
         else { return nil }
-        let members = itinerary.memberIDs.compactMap { warehouse.footageByID[$0] }
-        let offsets = itinerary.source == .gpx ? warehouse.gpx.offsets : [:]
-        return ItineraryBuilder.placeGuess(
-            for: footage,
-            members: members,
-            offsets: offsets,
-            fallbackGPX: ItineraryMapBuilder.fallbackGPX(itinerary: itinerary, warehouse: warehouse)
-        )
+        return itineraryGuessContext(itinerary: itinerary, warehouse: warehouse).guess(for: footage)
     }
 
     private func writeItineraryGuesses(_ writes: [(Footage, GPXPoint)]) {
@@ -1360,7 +1945,8 @@ final class AppModel {
                 latitude: point.latitude,
                 longitude: point.longitude,
                 altitude: point.altitude,
-                source: .itinerary,
+                // 不用舊的 .itinerary：開倉庫時會被當成亂猜的清掉，確認過的位置就沒了。
+                source: .itineraryConfirmed,
                 original: editedOriginal(for: guess)
             )
             if guess?.relation == .editedCopy {
@@ -1460,9 +2046,21 @@ final class AppModel {
         persistItineraries(items, warehouseID: warehouseID)
     }
 
-    private func persistItineraries(_ items: [ItineraryRecord], warehouseID: UUID, rebuild: Bool = true) {
-        guard let index = warehouses.firstIndex(where: { $0.id == warehouseID }) else { return }
+    /// 寫回 itineraries.json。倉庫離線不寫：拔掉的資料夾會被 createDirectory 重建，倉庫就被誤認成接上了。
+    @discardableResult
+    private func persistItineraries(
+        _ items: [ItineraryRecord],
+        warehouseID: UUID,
+        rebuild: Bool = true,
+        failureFormat: String = "itinerary.save.failed",
+        name: String? = nil
+    ) -> Bool {
+        guard let index = warehouses.firstIndex(where: { $0.id == warehouseID }) else { return false }
         let warehouse = warehouses[index]
+        guard warehouse.isOnline else {
+            showItineraryRefusal(warehouseID: warehouseID, \.editRefusedKey)
+            return false
+        }
         do {
             try ItineraryStore.save(items, root: warehouse.preference.url)
             warehouses[index] = warehouse.updating(itineraries: items)
@@ -1470,8 +2068,15 @@ final class AppModel {
                 rebuildVisibleResults()
                 refreshItineraryMapSnapshot()
             }
+            return true
         } catch {
-            statusMessage = error.localizedDescription
+            let reason = error.localizedDescription
+            if let name {
+                statusMessage = String(format: String(localized: String.LocalizationValue(failureFormat)), locale: .current, name, reason)
+            } else {
+                statusMessage = String(format: String(localized: String.LocalizationValue(failureFormat)), locale: .current, reason)
+            }
+            return false
         }
     }
 
@@ -1599,9 +2204,11 @@ final class AppModel {
 
         isBusy = true
         aiStopRequested = false
+        aiTaggingFootageIDs = Set(ids)
         defer {
             isBusy = false
             aiStopRequested = false
+            aiTaggingFootageIDs = []
             if scanProgress?.phase == .tagging {
                 scanProgress = nil
             }
@@ -2485,15 +3092,31 @@ final class AppModel {
         }
     }
 
+    var canSwapItineraryPanes: Bool {
+        ItineraryPlayerPlacement.canSwapPanes(
+            isItinerary: isShowingItineraryMap,
+            isDualScreen: isDualScreen,
+            isFullscreen: playback.isFullscreen
+        )
+    }
+
+    func toggleItineraryPanes() {
+        guard canSwapItineraryPanes else { return }
+        dualScreenItineraryMapOnPrimary.toggle()
+    }
+
     func exitDualScreen() {
         guard isDualScreen else { return }
         exitingDualScreen = true
+        dualScreenItineraryMapOnPrimary = false
         isDualScreen = false
         openPlayerStage = false
         if playback.isFullscreen {
             playback.exitFullscreen()
         }
         restoreLibraryFrame()
+        // 單螢幕看行程時地圖佔掉播放區，另一台還在播的影片要卸掉，不然聲音留在背景。
+        presentFocusedMedia()
         exitingDualScreen = false
     }
 
@@ -2609,8 +3232,17 @@ final class AppModel {
     }
 
     func toggleSelectedFullscreen() {
-        if isDualScreen, let player = DisplayLayout.taggedWindow(Self.playerStageWindowID) {
-            player.makeKeyAndOrderFront(nil)
+        switch ItineraryPlayerPlacement.fullscreenWindow(
+            isItinerary: isShowingItineraryMap,
+            isDualScreen: isDualScreen,
+            mapOnPrimary: dualScreenItineraryMapOnPrimary
+        ) {
+        case .playerStage:
+            DisplayLayout.taggedWindow(Self.playerStageWindowID)?.makeKeyAndOrderFront(nil)
+        case .library:
+            DisplayLayout.taggedWindow(Self.libraryWindowID)?.makeKeyAndOrderFront(nil)
+        default:
+            break
         }
         if playback.isFullscreen {
             playback.toggleFullscreen()
@@ -2820,7 +3452,7 @@ final class AppModel {
         if reconcileRunning { return }
         reconcileRunning = true
         defer { reconcileRunning = false }
-        for warehouse in preference.warehouses where store.isOnline(warehouse) {
+        for warehouse in preference.warehouses where isAvailable(warehouse) {
             await reconcile(warehouseID: warehouse.id)
         }
         refreshOnlineState()
@@ -2829,7 +3461,15 @@ final class AppModel {
 
     private func reconcile(warehouseID: UUID) async {
         guard let item = preference.warehouses.first(where: { $0.id == warehouseID }) else { return }
-        guard store.isOnline(item) else { return }
+        guard WarehouseEject.shouldStartReconcile(
+            warehouseID,
+            isAvailable: isAvailable(item),
+            aborted: ejectAbortFlags.contains(warehouseID),
+            running: activeReconcileIDs
+        ) else { return }
+        activeReconcileIDs.insert(warehouseID)
+        defer { activeReconcileIDs.remove(warehouseID) }
+        var ownStatus: String?
         setReconciling(warehouseID, true)
         reloadFootage()
         do {
@@ -2849,20 +3489,24 @@ final class AppModel {
                 force: true
             )
 
-            let disk = await scanDiskOffMain(
+            let scan = await scanDiskOffMain(
                 root: root,
                 warehouseID: warehouseID,
                 warehouseName: warehouseName,
                 estimatedTotal: existing.count
             )
+            // An eject cut the scan short: the file list is partial, so never plan or apply it,
+            // even if the eject has been called off since.
+            if scan.stoppedEarly { throw CancellationError() }
+            try throwIfEjecting(warehouseID)
 
-            let outcome = await planOffMain(
+            guard let outcome = await planOffMain(
                 existing: existing,
-                disk: disk,
+                disk: scan.entries,
                 root: root,
                 warehouseID: warehouseID,
                 warehouseName: warehouseName
-            )
+            ) else { throw CancellationError() }
 
             publishProgress(
                 ScanProgress(
@@ -2875,19 +3519,31 @@ final class AppModel {
                 ),
                 force: true
             )
+            try throwIfEjecting(warehouseID)
             let applied = outcome.omitting(ids: discardedFootageIDs)
             try await applyOutcomeOffMain(db, applied)
             reloadFootage()
             try await analyzeIfNeeded(db: db, outcome: applied, root: root, warehouseName: warehouseName, warehouseID: warehouseID)
         } catch {
-            statusMessage = error.localizedDescription
+            let closed = (error as? WarehouseDBError).map { if case .closed = $0 { return true } else { return false } } ?? false
+            if !(error is CancellationError), !closed, !ejectAbortFlags.contains(warehouseID) {
+                statusMessage = error.localizedDescription
+                ownStatus = statusMessage
+            }
         }
         setReconciling(warehouseID, false)
         thumbRefreshToken += 1
         await Task.yield()
         reloadFootage()
         scanProgress = nil
-        statusMessage = ""
+        // Only clear what this reconcile put there; an eject on another disk may have said "可以拔掉 X 了".
+        if let ownStatus, statusMessage == ownStatus {
+            statusMessage = ""
+        }
+    }
+
+    private func throwIfEjecting(_ warehouseID: UUID) throws {
+        if ejectAbortFlags.contains(warehouseID) { throw CancellationError() }
     }
 
     private func scanDiskOffMain(
@@ -2895,10 +3551,14 @@ final class AppModel {
         warehouseID: UUID,
         warehouseName: String,
         estimatedTotal: Int
-    ) async -> [DiskEntry] {
+    ) async -> DiskScanResult {
         await withCheckedContinuation { continuation in
+            let abort = ejectAbortFlags
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let entries = ReconcileService.scanDisk(root: root) { path, found in
+                let entries = ReconcileService.scanDiskResult(
+                    root: root,
+                    shouldStop: { abort.contains(warehouseID) }
+                ) { path, found in
                     let total = max(estimatedTotal, found)
                     DispatchQueue.main.async {
                         self?.publishProgress(
@@ -2949,7 +3609,7 @@ final class AppModel {
         root: URL,
         warehouseID: UUID,
         warehouseName: String
-    ) async -> ReconcileOutcome {
+    ) async -> ReconcileOutcome? {
         let needHash = ReconcileService.pathsNeedingHash(existing: existing, disk: disk)
         var cache: [String: String] = [:]
         if !needHash.isEmpty {
@@ -2971,14 +3631,22 @@ final class AppModel {
                 warehouseName: warehouseName
             )
         }
-        return await Task.detached(priority: .userInitiated) {
+        let abort = ejectAbortFlags
+        let skippedHash = WarehouseAbortFlags()
+        let outcome = await Task.detached(priority: .userInitiated) {
             let hasher = FileHasher()
             return ReconcileService.plan(existing: existing, disk: disk, hashOf: { relative in
                 if let cached = cache[relative] { return cached }
+                if abort.contains(warehouseID) {
+                    skippedHash.insert([warehouseID])
+                    return ""
+                }
                 let url = root.appendingPathComponent(relative)
                 return (try? hasher.hashFile(at: url)) ?? ""
             })
         }.value
+        // Hashes skipped for an eject make the plan wrong: drop it instead of applying it.
+        return skippedHash.isEmpty ? outcome : nil
     }
 
     private func hashDiskPaths(
@@ -2993,7 +3661,8 @@ final class AppModel {
             var submitted = 0
             var finished = 0
             func submitMore() {
-                while submitted < paths.count, submitted - finished < ReconcileService.hashConcurrency {
+                while submitted < paths.count, submitted - finished < ReconcileService.hashConcurrency,
+                      !ejectAbortFlags.contains(warehouseID) {
                     let path = paths[submitted]
                     submitted += 1
                     let url = root.appendingPathComponent(path)
@@ -3046,7 +3715,8 @@ final class AppModel {
         var completed = 0
         try await withThrowingTaskGroup(of: (Int, UUID, String, MediaAnalysis).self) { group in
             func submitMore() {
-                while submitted < pending.count, submitted - completed < ThumbnailService.analyzeConcurrency {
+                while submitted < pending.count, submitted - completed < ThumbnailService.analyzeConcurrency,
+                      !ejectAbortFlags.contains(warehouseID) {
                     let index = submitted
                     let record = pending[index]
                     submitted += 1
@@ -3061,6 +3731,7 @@ final class AppModel {
 
             submitMore()
             for try await (index, id, path, analysis) in group {
+                try throwIfEjecting(warehouseID)
                 try db.updateAnalysis(
                     id: id,
                     phash: analysis.phash,
@@ -3114,7 +3785,8 @@ final class AppModel {
         var completed = 0
         try await withThrowingTaskGroup(of: (Int, UUID, String, MediaMetadataSnapshot).self) { group in
             func submitMore() {
-                while submitted < pending.count, submitted - completed < ThumbnailService.analyzeConcurrency {
+                while submitted < pending.count, submitted - completed < ThumbnailService.analyzeConcurrency,
+                      !ejectAbortFlags.contains(warehouseID) {
                     let index = submitted
                     let record = pending[index]
                     submitted += 1
@@ -3132,6 +3804,7 @@ final class AppModel {
 
             submitMore()
             for try await (index, id, path, capture) in group {
+                try throwIfEjecting(warehouseID)
                 try db.updateCaptureMetadata(id: id, capture: capture)
                 completed += 1
                 publishProgress(
@@ -3155,12 +3828,14 @@ final class AppModel {
         if !force, now - lastProgressPublish < 0.08 { return }
         lastProgressPublish = now
         scanProgress = progress
-        statusMessage = ""
+        if statusMessage != stickyStatusMessage {
+            statusMessage = ""
+        }
     }
 
-    private func reloadFootage() {
+    func reloadFootage() {
         warehouses = preference.warehouses.map { item in
-            let online = store.isOnline(item)
+            let online = isAvailable(item)
             let existing = warehouses.first(where: { $0.id == item.id })
             if online, let db = try? openDatabase(for: item) {
                 let cleared = (try? db.clearMisplacedGPS()) ?? []
@@ -3192,6 +3867,8 @@ final class AppModel {
             )
         }
         rebuildVisibleResults()
+        // 重掃讀回新的拍攝時間／GPS 後，看著行程的話地標要跟著更新。
+        refreshItineraryMapSnapshot()
     }
 
     private func rebuildVisibleResults() {
@@ -3246,7 +3923,8 @@ final class AppModel {
     }
 
     private func openDatabase(for item: WarehousePreference) throws -> WarehouseDatabase {
-        if let existing = databases[item.id] { return existing }
+        if ejectingWarehouseIDs.contains(item.id) || manuallyEjected[item.id] != nil { throw WarehouseDBError.closed }
+        if let existing = databases[item.id], !existing.isClosed { return existing }
         let db = try WarehouseDatabase(rootURL: item.url, warehouseID: item.id)
         databases[item.id] = db
         return db
@@ -3300,6 +3978,7 @@ final class AppModel {
         if Self.isTrimKeyWindow { return event }
         if Self.isEditingText { return event }
         if handleLibrarySelectAllKey(event) { return nil }
+        if handleSidebarItineraryDeleteKey(event) { return nil }
         let shortcuts = preference.shortcuts
         if playback.isPlaying, playback.canPlay {
             if shortcuts.matches(event, .gridLeft) {
@@ -3437,6 +4116,23 @@ final class AppModel {
             hintSwitchInputSourceIfNeeded(event)
         }
         return event
+    }
+
+    /// 側欄選著行程時按 ⌫ 或 ⌘⌫：先問再刪。不放在選單快捷鍵，免得搜尋欄裡的 ⌘⌫ 被搶走。
+    private func handleSidebarItineraryDeleteKey(_ event: NSEvent) -> Bool {
+        var itinerarySelected = false
+        if case .itinerary = sidebarSelection { itinerarySelected = true }
+        guard ShortcutKeyPolicy.allowsSidebarItineraryDelete(
+            window: Self.currentShortcutWindow,
+            keyCode: event.keyCode,
+            modifiers: event.modifierFlags,
+            sidebarFocused: Self.isFocusInSidebar(),
+            isEditingText: Self.isEditingText,
+            itinerarySelected: itinerarySelected
+        ) else { return false }
+        guard pendingItineraryDelete == nil else { return true }
+        requestDeleteSelectedItinerary()
+        return true
     }
 
     private func handleLibraryArrowKey(_ event: NSEvent) -> Bool {

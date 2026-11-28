@@ -199,19 +199,32 @@ enum ReconcileService {
     static func scanDisk(
         root: URL,
         fileManager: FileManager = .default,
+        shouldStop: (() -> Bool)? = nil,
         onProgress: ((String, Int) -> Void)? = nil
     ) -> [DiskEntry] {
+        scanDiskResult(root: root, fileManager: fileManager, shouldStop: shouldStop, onProgress: onProgress).entries
+    }
+
+    /// `stoppedEarly` means the list is partial (an eject asked the scan to stop). Never plan or apply such a list:
+    /// every file not reached yet would look missing.
+    static func scanDiskResult(
+        root: URL,
+        fileManager: FileManager = .default,
+        shouldStop: (() -> Bool)? = nil,
+        onProgress: ((String, Int) -> Void)? = nil
+    ) -> DiskScanResult {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
         guard let enumerator = fileManager.enumerator(
             at: root,
             includingPropertiesForKeys: keys,
             options: [.skipsHiddenFiles]
         ) else {
-            return []
+            return DiskScanResult(entries: [], stoppedEarly: shouldStop?() == true)
         }
 
         let rootPath = root.standardizedFileURL.path
         var entries: [DiskEntry] = []
+        var stoppedEarly = false
         var lastProgressAt: TimeInterval = 0
         var lastReportedCount = -1
 
@@ -230,6 +243,10 @@ enum ReconcileService {
         }
 
         for case let url as URL in enumerator {
+            if shouldStop?() == true {
+                stoppedEarly = true
+                break
+            }
             let relative = relativePath(for: url, rootPath: rootPath)
             if relative == MediaConstants.rolltagDirectory || relative.hasPrefix(MediaConstants.rolltagDirectory + "/") {
                 enumerator.skipDescendants()
@@ -250,7 +267,7 @@ enum ReconcileService {
         } else {
             onProgress?("", 0)
         }
-        return entries
+        return DiskScanResult(entries: entries, stoppedEarly: stoppedEarly)
     }
 
     static func relativePath(for url: URL, rootPath: String) -> String {
@@ -259,4 +276,9 @@ enum ReconcileService {
         let rest = path.dropFirst(rootPath.count)
         return rest.first == "/" ? String(rest.dropFirst()) : String(rest)
     }
+}
+
+struct DiskScanResult: Equatable, Sendable {
+    var entries: [DiskEntry]
+    var stoppedEarly: Bool
 }

@@ -71,6 +71,17 @@ final class CaptureMetadataTests: XCTestCase {
         XCTAssertFalse(user.shouldResetMisplacedGPS)
     }
 
+    func testConfirmedItineraryGPSIsKept() {
+        let confirmed = MediaMetadataSnapshot(latitude: 42.775, longitude: 141.692, gpsSource: .itineraryConfirmed)
+        XCTAssertTrue(confirmed.hasGPS)
+        XCTAssertFalse(confirmed.shouldResetMisplacedGPS)
+        XCTAssertEqual(confirmed.resolvedGPSSource, .itineraryConfirmed)
+        XCTAssertEqual(GPSSource(rawValue: "itineraryConfirmed"), .itineraryConfirmed)
+        XCTAssertEqual(GPSSource(rawValue: "itinerary"), .itinerary, "舊資料庫的值照樣讀得回來")
+        // 0,0 不管來源都清。
+        XCTAssertTrue(MediaMetadataSnapshot(latitude: 0, longitude: 0, gpsSource: .itineraryConfirmed).shouldResetMisplacedGPS)
+    }
+
     func testClearMisplacedGPSRewritesWarehouse() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("rolltag-gps-reset-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -78,9 +89,11 @@ final class CaptureMetadataTests: XCTestCase {
         let zero = sampleSnapshot(id: UUID(), path: "zero.jpg", latitude: 0, longitude: 0, source: .header)
         let guessed = sampleSnapshot(id: UUID(), path: "guess.jpg", latitude: 42.7, longitude: 141.6, source: .itinerary)
         let keep = sampleSnapshot(id: UUID(), path: "keep.jpg", latitude: 35.67, longitude: 139.70, source: .header)
+        let confirmed = sampleSnapshot(id: UUID(), path: "confirmed.jpg", latitude: 42.77, longitude: 141.69, source: .itineraryConfirmed)
         try db.insert(zero)
         try db.insert(guessed)
         try db.insert(keep)
+        try db.insert(confirmed)
         XCTAssertNil(try db.allFootage().first(where: { $0.filename == "zero.jpg" })?.latitude)
         let cleared = try db.clearMisplacedGPS()
         XCTAssertEqual(Set(cleared), [guessed.id])
@@ -88,6 +101,9 @@ final class CaptureMetadataTests: XCTestCase {
         XCTAssertNil(loaded["guess.jpg"]?.latitude)
         XCTAssertEqual(loaded["keep.jpg"]?.latitude, 35.67)
         XCTAssertEqual(loaded["keep.jpg"]?.gpsSource, .header)
+        XCTAssertEqual(loaded["confirmed.jpg"]?.latitude, 42.77)
+        XCTAssertEqual(loaded["confirmed.jpg"]?.gpsSource, .itineraryConfirmed)
+        XCTAssertEqual(try db.clearMisplacedGPS(), [], "第二次重新載入也不清")
     }
 
     func testStoredGPSBeatsMissingLiveRead() {

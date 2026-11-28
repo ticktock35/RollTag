@@ -3,6 +3,8 @@ import SQLite3
 
 final class WarehouseDatabase {
     private var db: OpaquePointer?
+    /// Guards `db` so `close()` (eject) cannot race a scan or analysis statement on another thread.
+    private let lock = NSRecursiveLock()
     let rootURL: URL
     let warehouseID: UUID
 
@@ -33,7 +35,29 @@ final class WarehouseDatabase {
     }
 
     deinit {
-        sqlite3_close(db)
+        close()
+    }
+
+    var isClosed: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return db == nil
+    }
+
+    /// Folds the WAL back into warehouse.sqlite and closes the file, so the volume can be ejected.
+    /// Later calls throw `WarehouseDBError.closed`.
+    func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let handle = db else { return }
+        sqlite3_wal_checkpoint_v2(handle, nil, SQLITE_CHECKPOINT_TRUNCATE, nil, nil)
+        var statement = sqlite3_next_stmt(handle, nil)
+        while let current = statement {
+            statement = sqlite3_next_stmt(handle, current)
+            sqlite3_finalize(current)
+        }
+        sqlite3_close_v2(handle)
+        db = nil
     }
 
     func allFootage() throws -> [Footage] {
@@ -473,6 +497,8 @@ final class WarehouseDatabase {
     }
 
     private func execute(_ sql: String, params: [Any] = []) throws {
+        lock.lock()
+        defer { lock.unlock() }
         let statement = try prepare(sql, params: params)
         defer { sqlite3_finalize(statement) }
         while true {
@@ -484,6 +510,8 @@ final class WarehouseDatabase {
     }
 
     private func query(_ sql: String, params: [Any] = []) throws -> [[String: String]] {
+        lock.lock()
+        defer { lock.unlock() }
         let statement = try prepare(sql, params: params)
         defer { sqlite3_finalize(statement) }
         var rows: [[String: String]] = []
@@ -504,6 +532,7 @@ final class WarehouseDatabase {
     }
 
     private func prepare(_ sql: String, params: [Any]) throws -> OpaquePointer? {
+        guard db != nil else { throw WarehouseDBError.closed }
         var statement: OpaquePointer?
         if sqlite3_prepare_v2(db, sql, -1, &statement, nil) != SQLITE_OK {
             throw WarehouseDBError.prepareFailed(String(cString: sqlite3_errmsg(db)))
@@ -550,9 +579,12 @@ enum WarehouseDBError: Error, LocalizedError {
     case openFailed(String)
     case prepareFailed(String)
     case executeFailed(String)
+    case closed
 
     var errorDescription: String? {
         switch self {
+        case .closed: return String(localized: "warehouse.db.closed")
+
         case .openFailed(let message): return message
         case .prepareFailed(let message): return message
         case .executeFailed(let message): return message

@@ -4,20 +4,12 @@ enum ItineraryMapBuilder {
     static func pins(
         itinerary: ItineraryRecord,
         warehouse: WarehouseRuntime,
-        preview: ItineraryGapPreview? = nil
+        preview: ItineraryGapPreview? = nil,
+        context: ItineraryGuessContext? = nil
     ) -> [ItineraryMapPin] {
-        let members = itinerary.memberIDs.compactMap { warehouse.footageByID[$0] }
-        let gpx = fallbackGPX(itinerary: itinerary, warehouse: warehouse)
-        let offsets = itinerary.source == .gpx ? warehouse.gpx.offsets : [:]
-        return members.compactMap { footage in
-            let guess = footage.captureMetadata.hasGPS
-                ? nil
-                : ItineraryBuilder.placeGuess(
-                    for: footage,
-                    members: members,
-                    offsets: offsets,
-                    fallbackGPX: gpx
-                )
+        let context = context ?? guessContext(itinerary: itinerary, warehouse: warehouse)
+        return context.members.compactMap { footage in
+            let guess = footage.captureMetadata.hasGPS ? nil : context.guess(for: footage)
             guard let coordinate = ItineraryBuilder.mapCoordinate(
                 for: footage,
                 guess: guess,
@@ -39,6 +31,15 @@ enum ItineraryMapBuilder {
                 guessed: coordinate.guessed
             )
         }
+    }
+
+    static func guessContext(itinerary: ItineraryRecord, warehouse: WarehouseRuntime) -> ItineraryGuessContext {
+        ItineraryGuessContext(
+            members: itinerary.memberIDs.compactMap { warehouse.footageByID[$0] },
+            offsets: itinerary.source == .gpx ? warehouse.gpx.offsets : [:],
+            fallbackGPX: fallbackGPX(itinerary: itinerary, warehouse: warehouse),
+            declinedRetouchIDs: warehouse.declinedRetouchIDs
+        )
     }
 
     static func sharedTrack(itinerary: ItineraryRecord, warehouse: WarehouseRuntime) -> GPXTrack? {

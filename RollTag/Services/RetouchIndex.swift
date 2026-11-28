@@ -19,7 +19,7 @@ enum RetouchStore {
 
     static func save(_ declinedIDs: Set<UUID>, root: URL) throws {
         let url = fileURL(root: root)
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        _ = try WarehouseSidecar.prepareDirectory(root: root)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(RetouchReviewFile(declinedIDs: declinedIDs.sorted { $0.uuidString < $1.uuidString })).write(to: url, options: .atomic)
@@ -41,17 +41,28 @@ enum RetouchIndex {
         warehouses.flatMap { warehouse -> [RetouchCandidate] in
             guard warehouse.isOnline else { return [] }
             let members = warehouse.footage.filter { $0.status == .available }
-            let zone = ItineraryBuilder.shootingTimeZone(from: members)
-            let offsets = warehouse.gpx.offsets
-            let declined = warehouse.declinedRetouchIDs
+            // 跟行程推測同一套規則：前後三十分鐘有別台拍到 GPS 的，就不是修圖（相機原檔常跟手機的海撞指紋）。
+            let context = ItineraryGuessContext(
+                members: members,
+                offsets: warehouse.gpx.offsets,
+                declinedRetouchIDs: warehouse.declinedRetouchIDs
+            )
+            let gpx = warehouse.gpx
             return members.compactMap { edited -> RetouchCandidate? in
-                guard !declined.contains(edited.id), !edited.hasRetouchTag else { return nil }
-                guard let match = ItineraryBuilder.editedOriginal(
-                    for: edited,
-                    in: members,
-                    zone: zone,
-                    offsets: offsets
-                ) else { return nil }
+                // 落在套用的 GPX 時段裡的，地圖照 GPX 放（GPX 優先），這裡也不列，兩邊才一致。
+                // 一個倉庫可能有好幾條 GPX、各套在不同資料夾，所以逐檔看它資料夾套的那一條，不塞單一 fallbackGPX。
+                if let filename = GPXMatcher.assignedTrack(directoryPath: edited.directoryPath, assignments: gpx.assignments),
+                   let track = gpx.track(named: filename)?.track,
+                   GPXMatcher.belongs(
+                       footage: edited,
+                       filename: filename,
+                       track: track,
+                       assignments: gpx.assignments,
+                       offsets: gpx.offsets
+                   ) {
+                    return nil
+                }
+                guard let match = context.retouchOriginal(for: edited) else { return nil }
                 guard let original = warehouse.footageByID[match.id] else { return nil }
                 if !scopes.isEmpty {
                     let hits = [edited, original].contains { FootageFilter.matchesScopes(footage: $0, scopes: scopes) }

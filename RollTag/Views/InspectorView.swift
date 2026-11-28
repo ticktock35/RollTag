@@ -323,6 +323,8 @@ struct InspectorView: View {
             String(localized: "inspector.gpsSource.gpx")
         case .itinerary:
             String(localized: "inspector.gpsSource.itinerary")
+        case .itineraryConfirmed:
+            String(localized: "inspector.gpsSource.itineraryConfirmed")
         case .user:
             String(localized: "inspector.gpsSource.user")
         default:

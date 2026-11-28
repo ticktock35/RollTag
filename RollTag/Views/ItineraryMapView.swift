@@ -27,12 +27,15 @@ struct ItineraryMapView: View {
     @Bindable var model: AppModel
     @State private var cameraToken = UUID()
     @State private var cameraRegion: FittedMapRegion?
+    @State private var focusRequest: ItineraryMapFocusRequest?
 
     var body: some View {
         ZStack(alignment: .top) {
             ItineraryNativeMapView(
                 pins: model.itineraryMapPins,
                 segments: model.itineraryRouteSegments,
+                revision: model.itineraryMapRevision,
+                focusRequest: focusRequest,
                 selectedID: model.focusedFootageID,
                 isPinning: model.isPinningItineraryLocation,
                 camera: cameraRegion,
@@ -61,9 +64,13 @@ struct ItineraryMapView: View {
             applyRestoredCamera()
         }
         .onChange(of: model.focusedFootageID) { _, id in
-            guard let id, let pin = model.itineraryMapPins.first(where: { $0.id == id }) else { return }
-            cameraRegion = ItineraryMapCamera.region(focusing: (pin.latitude, pin.longitude))
-            cameraToken = UUID()
+            // 在地圖上點的那支本來就看得到，鏡頭不動。從清單選的才請地圖帶過去。
+            if model.itineraryMapSelectionFromMap {
+                model.itineraryMapSelectionFromMap = false
+                return
+            }
+            guard let id else { return }
+            focusRequest = ItineraryMapFocusRequest(footageID: id)
         }
         .onChange(of: model.itineraryMapFocusToken) { _, _ in
             guard let region = model.itineraryMapFocusRegion else { return }
@@ -88,7 +95,9 @@ struct ItineraryMapView: View {
 
     private func applyRestoredCamera() {
         let fit = ItineraryMapCamera.region(fitting: model.itineraryFitCoordinates)
-        let saved = model.currentItinerary?.savedMapRegion ?? model.itineraryMapRegionDraft
+        // ⌘T 對調時新地圖可能比舊的先出現，舊的還沒把最後的位置存起來；這趟的草稿比較新，先用它。
+        let itineraryID = model.currentItinerary?.id
+        let saved = model.itineraryMapRegionDraft(for: itineraryID) ?? model.currentItinerary?.savedMapRegion
         if let saved, saved.isPlausible(forContent: fit) {
             cameraRegion = saved
         } else {
@@ -101,6 +110,8 @@ struct ItineraryMapView: View {
 private struct ItineraryNativeMapView: NSViewRepresentable {
     var pins: [ItineraryMapPin]
     var segments: [ItineraryRoute.Segment]
+    var revision: Int
+    var focusRequest: ItineraryMapFocusRequest?
     var selectedID: UUID?
     var isPinning: Bool
     var camera: FittedMapRegion?
@@ -143,31 +154,35 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
         static let navy = NSColor(red: 0.07, green: 0.20, blue: 0.45, alpha: 1)
 
         var parent: ItineraryNativeMapView
-        private var pinSignature = ""
-        private var overlaySignature = ""
+        private var appliedRevision: Int?
+        private var appliedFocus: UUID?
+        /// 目前在地圖上的地標，用穩定的鍵記著。畫面移動時只加減差異，留著的不重建。
+        private var shownAnnotations: [String: MKAnnotation] = [:]
         private var appliedCameraToken: UUID?
         private var settingRegion = false
-        private var selectingProgrammatically = false
-        private var lastClustered: Bool?
+        /// 程式自己選的那一支。只有這一支的 didSelect 不回報；MapKit 沒呼叫 didSelect 也不會卡住下一次點擊。
+        private var programmaticSelectionID: UUID?
+        private var annotationKey = ""
+        private var pinsByID: [UUID: ItineraryMapPin] = [:]
+        private var refreshingAnnotations = false
+        private var lastSpreadSelection: UUID?
 
         init(_ parent: ItineraryNativeMapView) {
             self.parent = parent
         }
 
         func sync(_ map: MKMapView) {
-            let nextPins = signature(for: parent.pins)
-            if nextPins != pinSignature {
-                pinSignature = nextPins
-                let existing = map.annotations.filter { !($0 is MKUserLocation) }
-                map.removeAnnotations(existing)
-                map.addAnnotations(parent.pins.map(ItineraryPointAnnotation.init))
-            }
-            let nextOverlays = overlayKey(parent.segments)
-            if nextOverlays != overlaySignature {
-                overlaySignature = nextOverlays
+            if appliedRevision != parent.revision {
+                appliedRevision = parent.revision
+                annotationKey = ""
+                pinsByID = Dictionary(parent.pins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let stale = Array(shownAnnotations.values)
+                if !stale.isEmpty { map.removeAnnotations(stale) }
+                shownAnnotations = [:]
                 map.removeOverlays(map.overlays)
                 map.addOverlays(parent.segments.compactMap(Self.polyline(from:)))
             }
+            refreshAnnotations(on: map, window: displayWindow(on: map))
             if appliedCameraToken != parent.cameraToken {
                 appliedCameraToken = parent.cameraToken
                 if let camera = parent.camera, camera.isUsable {
@@ -184,11 +199,42 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
                     )
                 } else if !parent.pins.isEmpty {
                     settingRegion = true
-                    map.showAnnotations(map.annotations.filter { $0 is ItineraryPointAnnotation }, animated: false)
+                    let shown = map.annotations.filter { $0 is ItineraryPointAnnotation || $0 is ItineraryCountAnnotation }
+                    map.showAnnotations(shown, animated: false)
                 }
             }
+            if let request = parent.focusRequest, appliedFocus != request.token {
+                appliedFocus = request.token
+                focus(on: request.footageID, map: map)
+            }
             syncSelection(on: map)
-            applyZoomPresentation(map)
+            if lastSpreadSelection != parent.selectedID {
+                lastSpreadSelection = parent.selectedID
+                spreadStackedPins(on: map)
+            }
+        }
+
+        /// 從清單選到一支：已經單獨看得到就不動；被收在數字裡就拉近到拆開；不在畫面裡就平移過去，縮放不變。
+        private func focus(on id: UUID, map: MKMapView) {
+            guard let pin = pinsByID[id] else { return }
+            let region = map.region
+            let current = ItineraryMapWindow(
+                latitude: region.center.latitude,
+                longitude: region.center.longitude,
+                latitudeDelta: region.span.latitudeDelta,
+                longitudeDelta: region.span.longitudeDelta
+            )
+            guard let target = ItineraryMapCamera.focusWindow(
+                for: (pin.latitude, pin.longitude),
+                current: current
+            ) else { return }
+            map.setRegion(
+                MKCoordinateRegion(
+                    center: CLLocationCoordinate2D(latitude: target.latitude, longitude: target.longitude),
+                    span: MKCoordinateSpan(latitudeDelta: target.latitudeDelta, longitudeDelta: target.longitudeDelta)
+                ),
+                animated: true
+            )
         }
 
         private func syncSelection(on map: MKMapView) {
@@ -196,26 +242,28 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
             guard current != parent.selectedID else { return }
             if let id = parent.selectedID,
                let annotation = map.annotations.compactMap({ $0 as? ItineraryPointAnnotation }).first(where: { $0.footageID == id }) {
-                selectingProgrammatically = true
+                programmaticSelectionID = id
                 map.selectAnnotation(annotation, animated: true)
             } else if current != nil {
-                selectingProgrammatically = true
+                programmaticSelectionID = nil
                 map.deselectAnnotation(map.selectedAnnotations.first, animated: false)
             }
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
             if annotation is MKUserLocation { return nil }
-            if let cluster = annotation as? MKClusterAnnotation {
+            if let count = annotation as? ItineraryCountAnnotation {
                 let view = mapView.dequeueReusableAnnotationView(
                     withIdentifier: Self.clusterReuse,
                     for: annotation
                 ) as! MKMarkerAnnotationView
                 view.markerTintColor = Self.navy
-                view.glyphText = "\(cluster.memberAnnotations.count)"
+                view.glyphText = "\(count.count)"
                 view.canShowCallout = false
                 view.displayPriority = .required
                 view.clusteringIdentifier = nil
+                view.centerOffset = .zero
+                view.zPriority = .defaultUnselected
                 return view
             }
             let pin = annotation as? ItineraryPointAnnotation
@@ -224,19 +272,27 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
                 for: annotation
             ) as! MKMarkerAnnotationView
             view.annotation = annotation
-            let clustered = ItineraryMapCamera.clustersPins(latitudeDelta: mapView.region.span.latitudeDelta)
             view.markerTintColor = pin?.guessed == true ? .systemOrange : Self.navy
             view.glyphImage = NSImage(
                 systemSymbolName: pin?.mediaKind == .video ? "video.fill" : "photo",
                 accessibilityDescription: nil
             )
-            view.clusteringIdentifier = clustered ? "rolltag.itinerary" : nil
+            view.clusteringIdentifier = nil
             view.canShowCallout = true
-            view.titleVisibility = clustered ? .adaptive : .visible
+            view.titleVisibility = .visible
             view.subtitleVisibility = .adaptive
-            view.displayPriority = clustered ? .defaultLow : .required
+            view.displayPriority = .required
             view.leftCalloutAccessoryView = nil
+            // 重用的地標可能還帶著上一次攤開的位移，先歸零；要攤開的由 didAdd 重新排。
+            view.centerOffset = .zero
+            view.zPriority = .defaultUnselected
             return view
+        }
+
+        /// 新加上的地標這時才有畫面，疊在一起的要在這裡攤開，不用等下一次重畫。
+        func mapView(_ mapView: MKMapView, didAdd views: [MKAnnotationView]) {
+            guard views.contains(where: { $0.annotation is ItineraryPointAnnotation }) else { return }
+            spreadStackedPins(on: mapView)
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
@@ -252,39 +308,61 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
             return renderer
         }
 
-        func mapView(_ mapView: MKMapView, didAdd views: [MKAnnotationView]) {
-            applyZoomPresentation(mapView)
-        }
-
         func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
-            if let cluster = view.annotation as? MKClusterAnnotation {
-                mapView.deselectAnnotation(cluster, animated: false)
-                mapView.showAnnotations(cluster.memberAnnotations, animated: true)
+            if let count = view.annotation as? ItineraryCountAnnotation {
+                mapView.deselectAnnotation(count, animated: false)
+                let members = parent.pins.filter { count.memberIDs.contains($0.id) }
+                guard let region = ItineraryMapCamera.region(
+                    fitting: members.map { ($0.latitude, $0.longitude) }
+                ) else { return }
+                // 動畫拉近，停下來才換成拆開的地標；這個位置也會記住。
+                mapView.setRegion(
+                    MKCoordinateRegion(
+                        center: CLLocationCoordinate2D(latitude: region.latitude, longitude: region.longitude),
+                        span: MKCoordinateSpan(
+                            latitudeDelta: region.latitudeDelta,
+                            longitudeDelta: region.longitudeDelta
+                        )
+                    ),
+                    animated: true
+                )
                 return
             }
-            defer { selectingProgrammatically = false }
             guard let pin = view.annotation as? ItineraryPointAnnotation else { return }
-            if !selectingProgrammatically {
+            if programmaticSelectionID == pin.footageID {
+                programmaticSelectionID = nil
+            } else {
+                programmaticSelectionID = nil
                 parent.onSelect(pin.footageID)
             }
             attachCallout(for: pin, on: mapView)
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
-            applyZoomPresentation(mapView)
             if settingRegion {
                 settingRegion = false
-                return
-            }
-            let region = mapView.region
-            parent.onCamera(
-                FittedMapRegion(
-                    latitude: region.center.latitude,
-                    longitude: region.center.longitude,
-                    latitudeDelta: region.span.latitudeDelta,
-                    longitudeDelta: region.span.longitudeDelta
+            } else {
+                let region = mapView.region
+                parent.onCamera(
+                    FittedMapRegion(
+                        latitude: region.center.latitude,
+                        longitude: region.center.longitude,
+                        latitudeDelta: region.span.latitudeDelta,
+                        longitudeDelta: region.span.longitudeDelta
+                    )
                 )
+            }
+            guard !refreshingAnnotations else { return }
+            let window = ItineraryMapWindow(
+                latitude: mapView.region.center.latitude,
+                longitude: mapView.region.center.longitude,
+                latitudeDelta: mapView.region.span.latitudeDelta,
+                longitudeDelta: mapView.region.span.longitudeDelta
             )
+            DispatchQueue.main.async { [weak self, weak mapView] in
+                guard let self, let mapView else { return }
+                self.refreshAnnotations(on: mapView, window: window)
+            }
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: NSGestureRecognizer) -> Bool {
@@ -335,81 +413,110 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
             }
         }
 
-        private func applyZoomPresentation(_ map: MKMapView) {
-            let clustered = ItineraryMapCamera.clustersPins(latitudeDelta: map.region.span.latitudeDelta)
-            if let previous = lastClustered, previous != clustered {
-                lastClustered = clustered
-                let pins = map.annotations.compactMap { $0 as? ItineraryPointAnnotation }
-                if !pins.isEmpty {
-                    let selected = parent.selectedID
-                    map.removeAnnotations(pins)
-                    map.addAnnotations(pins)
-                    if let selected,
-                       let annotation = map.annotations.compactMap({ $0 as? ItineraryPointAnnotation })
-                            .first(where: { $0.footageID == selected }) {
-                        selectingProgrammatically = true
-                        map.selectAnnotation(annotation, animated: false)
-                    }
-                    return
+        private func displayWindow(on map: MKMapView) -> ItineraryMapWindow {
+            if let camera = parent.camera, camera.isUsable, appliedCameraToken != parent.cameraToken {
+                return ItineraryMapWindow(
+                    latitude: camera.latitude,
+                    longitude: camera.longitude,
+                    latitudeDelta: camera.latitudeDelta,
+                    longitudeDelta: camera.longitudeDelta
+                )
+            }
+            return ItineraryMapWindow(
+                latitude: map.region.center.latitude,
+                longitude: map.region.center.longitude,
+                latitudeDelta: map.region.span.latitudeDelta,
+                longitudeDelta: map.region.span.longitudeDelta
+            )
+        }
+
+        private func refreshAnnotations(on map: MKMapView, window: ItineraryMapWindow) {
+            let key = ItineraryMapCamera.annotationKey(
+                revision: parent.revision,
+                selectedID: parent.selectedID,
+                window: window
+            )
+            guard key != annotationKey else { return }
+            annotationKey = key
+            refreshingAnnotations = true
+            defer { refreshingAnnotations = false }
+            let wanted = annotations(in: window)
+            var next: [String: MKAnnotation] = [:]
+            var added: [MKAnnotation] = []
+            for (annotationKey, make) in wanted {
+                if let kept = shownAnnotations[annotationKey] {
+                    next[annotationKey] = kept
+                } else {
+                    let annotation = make()
+                    next[annotationKey] = annotation
+                    added.append(annotation)
                 }
             }
-            lastClustered = clustered
-            for annotation in map.annotations {
-                guard let pin = annotation as? ItineraryPointAnnotation,
-                      let view = map.view(for: pin) as? MKMarkerAnnotationView
-                else { continue }
-                view.clusteringIdentifier = clustered ? "rolltag.itinerary" : nil
-                view.displayPriority = clustered ? .defaultLow : .required
-                view.titleVisibility = clustered ? .adaptive : .visible
-                if clustered {
-                    view.centerOffset = .zero
-                }
-            }
-            if clustered { return }
+            let removed = shownAnnotations.compactMap { next[$0.key] == nil ? $0.value : nil }
+            shownAnnotations = next
+            if !removed.isEmpty { map.removeAnnotations(removed) }
+            if !added.isEmpty { map.addAnnotations(added) }
+            lastSpreadSelection = parent.selectedID
             spreadStackedPins(on: map)
+            if let id = parent.selectedID,
+               let annotation = shownAnnotations["p:\(id.uuidString)"],
+               !map.selectedAnnotations.contains(where: { $0 === annotation }) {
+                programmaticSelectionID = id
+                map.selectAnnotation(annotation, animated: false)
+            }
+        }
+
+        private func annotations(in window: ItineraryMapWindow) -> [(String, () -> MKAnnotation)] {
+            let visible = parent.pins.filter {
+                window.contains(latitude: $0.latitude, longitude: $0.longitude, pad: ItineraryMapCamera.windowPad)
+                    || $0.id == parent.selectedID
+            }
+            let groups = ItineraryMapCamera.clusterGroups(
+                points: visible.map { ($0.latitude, $0.longitude) },
+                latitudeDelta: window.latitudeDelta
+            )
+            return groups.map { indexes in
+                let members = indexes.map { visible[$0] }
+                if members.count == 1, let pin = members.first {
+                    return ("p:\(pin.id.uuidString)", { ItineraryPointAnnotation(pin: pin) })
+                }
+                let latitude = members.map(\.latitude).reduce(0, +) / Double(members.count)
+                let longitude = members.map(\.longitude).reduce(0, +) / Double(members.count)
+                var hasher = Hasher()
+                for id in members.map(\.id).sorted(by: { $0.uuidString < $1.uuidString }) {
+                    hasher.combine(id)
+                }
+                return ("c:\(members.count):\(hasher.finalize())", {
+                    ItineraryCountAnnotation(
+                        latitude: latitude,
+                        longitude: longitude,
+                        memberIDs: members.map(\.id)
+                    )
+                })
+            }
         }
 
         private func spreadStackedPins(on map: MKMapView) {
             let pins = map.annotations.compactMap { $0 as? ItineraryPointAnnotation }
-            var remaining = pins
-            while let pin = remaining.first {
-                var group = [pin]
-                remaining.removeAll { $0 === pin }
-                remaining.removeAll { other in
-                    let meters = ItineraryRoute.distanceMeters(
-                        from: (pin.coordinate.latitude, pin.coordinate.longitude),
-                        to: (other.coordinate.latitude, other.coordinate.longitude)
-                    )
-                    if meters <= ItineraryMapCamera.stackMeters {
-                        group.append(other)
-                        return true
-                    }
-                    return false
+            guard !pins.isEmpty else { return }
+            let groups = ItineraryMapCamera.stackGroups(
+                points: pins.map { ($0.coordinate.latitude, $0.coordinate.longitude) }
+            )
+            for indexes in groups {
+                var ordered = indexes.map { pins[$0] }
+                if let selected = ordered.firstIndex(where: { $0.footageID == parent.selectedID }), selected != 0 {
+                    ordered.swapAt(0, selected)
                 }
-                if let selected = group.firstIndex(where: { $0.footageID == parent.selectedID }), selected != 0 {
-                    group.swapAt(0, selected)
-                }
-                let offsets = ItineraryMapCamera.spreadOffsets(count: group.count)
-                for (index, member) in group.enumerated() {
+                let offsets = ItineraryMapCamera.spreadOffsets(count: ordered.count)
+                for (index, member) in ordered.enumerated() {
                     guard let view = map.view(for: member) else { continue }
-                    view.centerOffset = offsets[index]
-                    view.zPriority = member.footageID == parent.selectedID
+                    if view.centerOffset != offsets[index] { view.centerOffset = offsets[index] }
+                    let priority: MKAnnotationViewZPriority = ordered.count > 1 && member.footageID == parent.selectedID
                         ? .defaultSelected
                         : .defaultUnselected
+                    if view.zPriority != priority { view.zPriority = priority }
                 }
             }
-        }
-
-        private func signature(for pins: [ItineraryMapPin]) -> String {
-            pins.map { "\($0.id.uuidString):\($0.latitude):\($0.longitude):\($0.guessed)" }.joined(separator: "|")
-        }
-
-        private func overlayKey(_ segments: [ItineraryRoute.Segment]) -> String {
-            segments.map { segment in
-                let first = segment.points.first
-                let last = segment.points.last
-                return "\(segment.kind.rawValue):\(segment.points.count):\(first?.latitude ?? 0):\(last?.longitude ?? 0)"
-            }.joined(separator: "|")
         }
 
         private static func polyline(from segment: ItineraryRoute.Segment) -> MKPolyline? {
@@ -419,6 +526,23 @@ private struct ItineraryNativeMapView: NSViewRepresentable {
             }
             return MKPolyline(coordinates: &coordinates, count: coordinates.count)
         }
+    }
+}
+
+struct ItineraryMapFocusRequest: Equatable {
+    var footageID: UUID
+    var token = UUID()
+}
+
+private final class ItineraryCountAnnotation: MKPointAnnotation {
+    let memberIDs: Set<UUID>
+    let count: Int
+
+    init(latitude: Double, longitude: Double, memberIDs: [UUID]) {
+        self.memberIDs = Set(memberIDs)
+        count = memberIDs.count
+        super.init()
+        coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
 }
 

@@ -20,6 +20,8 @@ A warehouse is a footage folder or an external drive.
 - Scanning runs in the background; progress shows on the warehouse row. Building the initial database index takes time on large drives, but you can browse files immediately as they appear.
 - Removing a warehouse only unregisters it. **Files on disk are not deleted.**
 - Unplug a drive and it goes offline; search hides those clips until you plug it back in.
+- To unplug a drive without quitting RollTag, first click the eject button (⏏) on the warehouse row, right-click the warehouse and choose **Eject**, or use **Warehouse → Eject Selected Warehouse** (⌘E; it does nothing while you are typing in the search field or notes). ⏏ only makes RollTag let go of that warehouse; it does not eject the disk. To unplug the SSD, eject it in Finder. If several warehouses share the disk, eject each one; the status line tells you which are still in use. If AI tagging is running on clips in that warehouse, or AI tags are waiting for confirmation, it won't eject: confirm or cancel first.
+- An ejected warehouse is dimmed and marked “Ejected”. To use it again, click **Reconnect** on its row (or right-click, or **Warehouse → Reconnect Selected Warehouse**). Unplugging and replugging the disk, or restarting RollTag, also brings it back.
 - Rescan online warehouses with ⌘R.
 
 Expand a warehouse to see folders. Click one level, or pin several folders, so search, tagging, and duplicates stay in that scope.
@@ -67,7 +69,7 @@ Trash only receives the copies you did not keep. Check the keeper before you con
 
 ## Retouch review {#retouch}
 
-An export from Lightroom or a phone editor often looks like an earlier photo, but the clock is hours later and GPS is gone. **Retouch review** sits under Duplicates in Library. The badge is how many pairs you have not looked at yet.
+An export from Lightroom or a phone editor often looks like an earlier photo, but the clock is hours later and GPS is gone. Camera originals are never treated as exports: file types HIF, HEIF, ARW, CR2, CR3, NEF, RAF, ORF, RW2, SRW, PEF, and camera file names starting with DJI_, DSC, _DSC, GOPR, GX0, GH0 or Sony clips like C0001. iPhone HEIC and IMG_ files are not on this list. If another device (another folder) shot something with GPS within 30 minutes, it does not count either: that is a camera original taken nearby (sea and sky shots often look alike). A phone edit saved back into the same folder mid-trip is still listed for you to confirm. **Retouch review** sits under Duplicates in Library. The badge is how many pairs you have not looked at yet.
 
 1. Open **Retouch review**. The original is on the left, the likely export on the right, with time and place under each.
 2. If it is a retouch, click **It's a retouch**: the warehouse copies the original’s capture time and GPS, and tags it Retouch. Original files are not changed.
@@ -87,6 +89,8 @@ Common defaults (change them in Settings → Shortcuts; ⌘/ shows the full list
 - **⌘+ / ⌘-**: larger / smaller font (also in Settings → Display)
 - **⌘O**: add a warehouse
 - **⌘R**: rescan
+- **⌘E**: eject (or reconnect) the warehouse selected in the sidebar; the disk stays mounted (ignored while typing in a text field)
+- **⌫ or ⌘⌫**: delete the itinerary selected in the sidebar (asks first; while typing in a text field it deletes text as usual)
 - **⌥⌘T**: AI-tag the selected video / photo
 - **⌘⇧D**: duplicates
 - **⌘,**: Settings
@@ -142,12 +146,16 @@ Right-click a warehouse or folder → **Fill in time offset…** to set years, d
 **Itineraries** sit under Warehouses in the sidebar. Right-click a warehouse or folder:
 
 1. **Bring in GPX file…** copies a `.gpx` and fills missing photo/video coordinates from capture time. Header GPS is left alone. The new itinerary opens a map in the player pane.
-2. **Create itinerary from timeline and GPS** groups GPS clips into stays. Clips without GPS show up in the list. If the time sits in a stay, confirm “Was this taken here?” If it sits between two stays, look at the earlier or later stay on the map first, then confirm, or mark a place on the way.
+2. **Create itinerary from timeline and GPS** groups GPS clips into stays. Clips without GPS show up in the list. A camera, drone, or Pocket 3 shot taken within 30 minutes of a phone shot with GPS is placed near it on the map as an orange guess. If the time sits in a stay, confirm “Was this taken here?” If it sits between two stays, look at the earlier or later stay on the map first, then confirm, or mark a place on the way. A confirmed place is saved in the warehouse and shows as “Confirmed in itinerary”; it stays after a reload and after you delete the itinerary.
 
-The first time you open an itinerary, the map fits every clip with a place (including a guessed place from the timeline or GPX). After that, pan and zoom are remembered; leave and come back, and you get the same view.
+The first time you open an itinerary, the map fits every clip with a place (including a guessed place from the timeline or GPX). After that, pan and zoom are remembered; leave and come back, and you get the same view. In dual-screen mode one display has the map and the other has the player. The map starts with the media list, and the primary display plays the photo or video you click. Press ⌘T to swap those two areas.
 
 Pins are navy drops. Zoomed out, overlapping clips merge into a count; click the number to zoom in and split. At street scale the counts go away: each clip is its own pin with a filename. Shots stacked on the same table are fanned out so you can tell them apart. The selected pin shows a callout with a thumbnail. Dashed lines follow shooting time: straight on land, curved over sea. A jump that covers an impossible distance in a second or two is ignored.
 
-Clips without GPS are matched to a stay. A restaurant video stays at the restaurant; it is not pulled to Sapporo just because the evening has GPS there. DJI filenames without a time zone are aligned to GPS photos from that day. An export that looks like an earlier photo, but is hours later and has no GPS, can copy that photo’s time and place when you confirm, and is tagged Retouch. Original files are not changed. A file that only has 0,0 is treated as having no GPS.
+Clips without GPS are matched to a stay. A restaurant video stays at the restaurant; it is not pulled to Sapporo just because the evening has GPS there. DJI filenames without a time zone are aligned to GPS photos from that day. An export that looks like an earlier photo, but is hours later, has no GPS, is not a camera original (by file type or camera file name), and has no GPS shot from another device within 30 minutes, can copy that photo’s time and place when you confirm, and is tagged Retouch. With a GPS shot nearby in time, it is placed there instead. Pairs you marked Not a retouch are not treated as retouches again. Original files are not changed. A file that only has 0,0 is treated as having no GPS.
 
-Right-click an itinerary in the sidebar to **Rename**. Click a clip to focus it. Coordinates are stored in the warehouse only. Original files are not changed.
+Right-click an itinerary in the sidebar to **Rename** or **Delete Itinerary…**. You can also select it in the sidebar and press ⌫ or ⌘⌫, or use **Warehouse → Delete Itinerary…**. RollTag asks first. Only the itinerary goes away: photos and videos are not deleted, locations you already confirmed stay written, and the imported GPX stays.
+
+Itineraries are saved in the warehouse. When the warehouse is offline (the drive is unplugged or ejected), its itineraries are dimmed like the warehouse, and the tooltip says the warehouse is offline. You can't open, rename, or delete them then; clicking one tells you which drive isn't connected. If the drive goes away while you are looking at one, the sidebar goes back to All. Plug it back in and they work again.
+
+Pick a clip in the list and the map brings it into view: it stays put if the pin is already shown, zooms in if the pin is inside a count, and pans over if it is off screen. Clicking a pin on the map does not move the map. Coordinates are stored in the warehouse only. Original files are not changed.

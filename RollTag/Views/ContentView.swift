@@ -21,7 +21,7 @@ struct ContentView: View {
             }
             .navigationSplitViewStyle(.prominentDetail)
             .navigationTitle(title)
-            .toolbar(model.playback.isFullscreen && !model.isDualScreen ? .hidden : .automatic)
+            .toolbar(model.playback.isFullscreen && (!model.isDualScreen || model.dualScreenItineraryMapOnPrimary) ? .hidden : .automatic)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -33,7 +33,7 @@ struct ContentView: View {
                 }
             }
 
-            if !model.isDualScreen {
+            if !model.isDualScreen || model.dualScreenItineraryMapOnPrimary {
                 FullscreenOverlay(model: model)
             }
         }
@@ -99,6 +99,24 @@ struct ContentView: View {
                 )
             }
         }
+        .confirmationDialog(
+            model.pendingItineraryDelete.map(model.itineraryDeleteTitle) ?? "",
+            isPresented: Binding(
+                get: { model.pendingItineraryDelete != nil },
+                set: { if !$0 { model.cancelPendingItineraryDelete() } }
+            ),
+            titleVisibility: .visible,
+            presenting: model.pendingItineraryDelete
+        ) { _ in
+            Button(String(localized: "itinerary.delete.confirmAction"), role: .destructive) {
+                model.confirmPendingItineraryDelete()
+            }
+            Button(String(localized: "itinerary.delete.cancel"), role: .cancel) {
+                model.cancelPendingItineraryDelete()
+            }
+        } message: { _ in
+            Text(String(localized: "itinerary.delete.confirmMessage"))
+        }
         .sheet(item: $model.missingLocalModelPrompt) { prompt in
             MissingLocalModelSheet(model: model, prompt: prompt)
         }
@@ -137,8 +155,24 @@ struct ContentView: View {
                     if model.isDualScreen {
                         VStack(spacing: 0) {
                             WorkScopeBanner(model: model)
-                            FootageGridView(model: model)
-                                .frame(maxWidth: .infinity, minHeight: 160)
+                            if model.isShowingItineraryMap {
+                                VSplitView {
+                                    ItineraryOrPlayerView(
+                                        model: model,
+                                        showsMap: ItineraryPlayerPlacement.libraryShowsMap(
+                                            isItinerary: true,
+                                            isDualScreen: true,
+                                            mapOnPrimary: model.dualScreenItineraryMapOnPrimary
+                                        )
+                                    )
+                                    .frame(minHeight: 220)
+                                    FootageGridView(model: model)
+                                        .frame(minHeight: 160)
+                                }
+                            } else {
+                                FootageGridView(model: model)
+                                    .frame(maxWidth: .infinity, minHeight: 160)
+                            }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
@@ -353,7 +387,7 @@ private struct ScanStatusOverlay: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        if model.playback.isFullscreen, !model.isDualScreen {
+        if model.playback.isFullscreen && (!model.isDualScreen || model.dualScreenItineraryMapOnPrimary) {
             EmptyView()
         } else if let progress = model.scanProgress {
             ScanProgressBanner(progress: progress, model: model)

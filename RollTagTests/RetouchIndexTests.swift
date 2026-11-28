@@ -27,6 +27,35 @@ final class RetouchIndexTests: XCTestCase {
         XCTAssertTrue(RetouchIndex.resolve(warehouses: [warehouse], scopes: []).isEmpty)
     }
 
+    func testCameraOriginalNextToAPhoneShotIsNotListed() {
+        // 相機原檔跟早上的手機照片撞指紋，但五分鐘前手機剛在旁邊拍過：不是修圖。
+        var phone = clip(id: "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB", relativePath: "phone/IMG_0002.heic", capturedAt: t0.addingTimeInterval(6 * 3600 - 5 * 60))
+        phone.latitude = 35.70
+        phone.longitude = 139.80
+        phone.gpsSource = .header
+        phone.capturedAtHasTimeZone = true
+        phone.phash = String(repeating: "01", count: 32)
+        let warehouse = runtime(members: [original(), phone, edited()])
+        XCTAssertTrue(RetouchIndex.resolve(warehouses: [warehouse], scopes: []).isEmpty)
+    }
+
+    func testExportInsideAnAppliedGPXSpanIsNotListed() {
+        // 地圖對 GPX 時段裡的檔照 GPX 放，修圖確認也不列，兩邊一致。
+        let track = GPXTrack(points: [
+            GPXPoint(time: t0.addingTimeInterval(5 * 3600), latitude: 35.0, longitude: 139.0, altitude: nil),
+            GPXPoint(time: t0.addingTimeInterval(7 * 3600), latitude: 35.1, longitude: 139.1, altitude: nil),
+        ])
+        var warehouse = runtime(members: [original(), edited()])
+        warehouse.gpx = WarehouseGPXState(
+            tracks: [ImportedGPXTrack(filename: "day.gpx", track: track)],
+            assignments: ["export": "day.gpx"],
+            offsets: [:]
+        )
+        XCTAssertTrue(RetouchIndex.resolve(warehouses: [warehouse], scopes: []).isEmpty)
+        warehouse.gpx.assignments = ["other": "day.gpx"]
+        XCTAssertEqual(RetouchIndex.resolve(warehouses: [warehouse], scopes: []).count, 1)
+    }
+
     func testFolderScopeKeepsPairIfEditedIsInside() {
         var export = edited()
         export = clip(
@@ -56,6 +85,9 @@ final class RetouchIndexTests: XCTestCase {
 
     func testRetouchStoreRoundTrip() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        // 倉庫資料夾要先在：save 不會把不存在的倉庫路徑建出來。
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
         let ids: Set<UUID> = [edited().id]
         try RetouchStore.save(ids, root: root)
         XCTAssertEqual(RetouchStore.load(root: root), ids)
