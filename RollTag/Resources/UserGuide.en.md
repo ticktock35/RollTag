@@ -91,6 +91,7 @@ Common defaults (change them in Settings → Shortcuts; ⌘/ shows the full list
 - **⌘R**: rescan
 - **⌘E**: eject (or reconnect) the warehouse selected in the sidebar; the disk stays mounted (ignored while typing in a text field)
 - **⌫ or ⌘⌫**: delete the itinerary selected in the sidebar (asks first; while typing in a text field it deletes text as usual)
+- **⌘⌫** (grid focused): delete the **missing** records in the selection. Only RollTag's records go; no file is touched. Asks first for more than one
 - **⌥⌘T**: AI-tag the selected video / photo
 - **⌘⇧D**: duplicates
 - **⌘,**: Settings
@@ -108,6 +109,8 @@ The search field at the top of the right pane only looks in **online, readable**
 - Click **Tagged** or a category (mood, place, custom, …) to see only clips that have that group.
 - Pin folders first if you want the search limited to those directories.
 - Drag matching tiles straight into your editor; you do not have to reveal them in Finder first.
+- The grid is sorted by capture time, oldest first, by default. Change it with the sort button next to the search field.
+- Files that were deleted or moved show up under **Missing** in the sidebar. Right-click a tile and choose **Delete from Library** (it reads **Delete N Records…** when several are selected), or select tiles, click in the grid, and press ⌘⌫. This deletes only RollTag's record (with its tags and notes). Files on disk are never touched. If the tile you right-click is in the selection, every missing item in the selection is deleted; items whose files still exist are skipped and have no delete option. Records in warehouses that are not connected are skipped too, and the status bar says how many. One record goes right away; for more than one RollTag asks "Delete N records?" first. Afterwards the next item is selected.
 
 ## AI tagging {#ai}
 

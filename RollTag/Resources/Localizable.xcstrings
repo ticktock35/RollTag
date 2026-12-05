@@ -2799,7 +2799,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove from library"
+            "value" : "Delete from Library"
           }
         },
         "zh-Hant" : {
@@ -2815,7 +2815,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove all"
+            "value" : "Delete All"
           }
         },
         "zh-Hant" : {
@@ -2826,46 +2826,12 @@
         }
       }
     },
-    "missing.deleteAllConfirm" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove %lld missing records from the library? This does not touch the disk — the files are already gone."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "從資料庫移除這 %lld 筆找不到的紀錄？磁碟上的檔本來就不在，不會再刪一次。"
-          }
-        }
-      }
-    },
-    "missing.deleteConfirm" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove %lld missing record(s) from the library? This does not touch the disk."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "從資料庫移除這 %lld 筆找不到的紀錄？磁碟上的檔本來就不在。"
-          }
-        }
-      }
-    },
     "missing.deleteConfirmAction" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove"
+            "value" : "Delete"
           }
         },
         "zh-Hant" : {
@@ -2876,12 +2842,28 @@
         }
       }
     },
+    "missing.deleteCountConfirm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %lld records?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認刪除 %lld 筆資料"
+          }
+        }
+      }
+    },
     "missing.deleteFailed" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Could not remove %lld missing record(s)."
+            "value" : "Could not delete %lld missing record(s)."
           }
         },
         "zh-Hant" : {
@@ -2892,35 +2874,18 @@
         }
       }
     },
-    "missing.deleteSelected" : {
-      "extractionState" : "stale",
+    "missing.deleteMany" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove selected"
+            "value" : "Delete %lld Records…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刪掉選取"
-          }
-        }
-      }
-    },
-    "missing.deleteTitle" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove missing records?"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "刪掉找不到的紀錄？"
+            "value" : "刪除 %lld 筆資料…"
           }
         }
       }
@@ -3161,6 +3126,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "反向"
+          }
+        }
+      }
+    },
+    "missing.deleteRecordsOnly" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only removes the records from RollTag. Files are not touched."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只會從 RollTag 移除紀錄，不會動到檔案。"
+          }
+        }
+      }
+    },
+    "missing.deleteSkippedOffline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skipped %lld record(s) in warehouses that are not connected."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 筆在未接上的倉庫，已略過"
           }
         }
       }
@@ -5615,6 +5612,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刪除側欄選著的行程（⌫ 也可以）"
+          }
+        }
+      }
+    },
+    "shortcuts.action.deleteMissing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete missing records selected in the grid (records only, files untouched; asks first for more than one)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除格線選取中找不到的紀錄（只刪資料、不動檔案；兩筆以上會先問）"
           }
         }
       }

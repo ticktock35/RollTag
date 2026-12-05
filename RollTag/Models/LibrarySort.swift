@@ -15,9 +15,9 @@ enum LibrarySort: String, CaseIterable, Identifiable, Sendable {
 
     var defaultAscending: Bool {
         switch self {
-        case .filename, .kind:
+        case .filename, .kind, .capturedAt:
             return true
-        case .relevance, .capturedAt, .modified, .duration, .size:
+        case .relevance, .modified, .duration, .size:
             return false
         }
     }

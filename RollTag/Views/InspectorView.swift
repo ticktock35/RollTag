@@ -186,8 +186,13 @@ struct InspectorView: View {
                 }
                 .buttonStyle(.bordered)
             }
-            Button(String(localized: ids.count > 1 ? "missing.deleteSelected" : "missing.delete"), role: .destructive) {
-                model.proposeDeleteMissing(ids)
+            Button(
+                ids.count > 1
+                    ? String(format: String(localized: "missing.deleteMany"), locale: .current, ids.count)
+                    : String(localized: "missing.delete"),
+                role: .destructive
+            ) {
+                model.requestDeleteMissing(ids)
             }
             .buttonStyle(.bordered)
         }

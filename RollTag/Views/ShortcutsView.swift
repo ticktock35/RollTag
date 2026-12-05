@@ -23,6 +23,7 @@ struct ShortcutsView: View {
                     .init("status.rescan", "⌘R"),
                     .init("warehouse.eject.menu", "⌘E"),
                     .init("shortcuts.action.deleteItinerary", "⌘⌫"),
+                    .init("shortcuts.action.deleteMissing", "⌘⌫"),
                     .init("duplicates.title", "⌘⇧D"),
                     .init("selection.all", "⌘A"),
                     .init("view.enlargeFont", "⌘+"),

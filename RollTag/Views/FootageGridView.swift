@@ -124,8 +124,15 @@ struct FootageGridView: View {
             Button(String(localized: "finder.openFolder")) {
                 model.openContainingFolder(item.footage)
             }
-            Button(String(localized: "missing.delete"), role: .destructive) {
-                model.proposeDeleteMissing([item.id])
+            // 只刪資料庫紀錄，不碰檔案。點的那支在選取裡就刪選取中所有找不到的，兩筆以上先問。
+            let count = model.missingDeleteCount(clicked: item.id)
+            Button(
+                count > 1
+                    ? String(format: String(localized: "missing.deleteMany"), locale: .current, count)
+                    : String(localized: "missing.delete"),
+                role: .destructive
+            ) {
+                model.requestDeleteMissing(clicked: item.id)
             }
         } else {
             Button(String(localized: "finder.reveal")) {

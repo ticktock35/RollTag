@@ -153,6 +153,26 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(bySize.first?.id, large.id)
     }
 
+    @MainActor
+    func testDefaultLibrarySortIsCaptureTimeAscending() {
+        XCTAssertTrue(LibrarySort.capturedAt.defaultAscending)
+        let model = AppModel(
+            store: PreferenceStore(homeDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            catalog: TagCatalog(categories: [])
+        )
+        XCTAssertEqual(model.librarySort, .capturedAt)
+        XCTAssertTrue(model.sortAscending)
+        var early = footage(id: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA", name: "z.mov")
+        early.capturedAt = Date(timeIntervalSince1970: 100)
+        var late = footage(id: "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB", name: "a.mov")
+        late.capturedAt = Date(timeIntervalSince1970: 200)
+        let items = [late, early].map {
+            ScoredFootage(footage: $0, score: 1, warehouseName: "A", warehousePath: "/A", isOnline: true)
+        }
+        let ordered = SearchService.ordered(items, sort: model.librarySort, ascending: model.sortAscending)
+        XCTAssertEqual(ordered.map(\.footage.filename), ["z.mov", "a.mov"])
+    }
+
     private func footage(id: String, name: String, tags: [TagAssignment] = []) -> Footage {
         Footage(
             id: UUID(uuidString: id)!,

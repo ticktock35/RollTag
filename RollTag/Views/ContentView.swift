@@ -75,7 +75,11 @@ struct ContentView: View {
             ScanStatusOverlay(model: model)
         }
         .confirmationDialog(
-            String(localized: "missing.deleteTitle"),
+            String(
+                format: String(localized: "missing.deleteCountConfirm"),
+                locale: .current,
+                model.missingDeleteDialogCount
+            ),
             isPresented: Binding(
                 get: { model.pendingMissingDeleteIDs != nil },
                 set: { if !$0 { model.cancelMissingDelete() } }
@@ -89,15 +93,7 @@ struct ContentView: View {
                 model.cancelMissingDelete()
             }
         } message: {
-            if let ids = model.pendingMissingDeleteIDs {
-                Text(
-                    String(
-                        format: String(localized: ids.count == model.visibleMissingIDs.count && ids.count > 1 ? "missing.deleteAllConfirm" : "missing.deleteConfirm"),
-                        locale: .current,
-                        ids.count
-                    )
-                )
-            }
+            Text(String(localized: "missing.deleteRecordsOnly"))
         }
         .confirmationDialog(
             model.pendingItineraryDelete.map(model.itineraryDeleteTitle) ?? "",

@@ -34,6 +34,14 @@ struct GridFocusCatcher: NSViewRepresentable {
         Self.current = view
     }
 
+    /// 這一下滑鼠是不是點在媒體庫格線上（格線背後這個 view 跟格線一樣大）。
+    static func contains(_ event: NSEvent) -> Bool {
+        guard let view = current, let window = view.window, event.window === window,
+              !view.isHiddenOrHasHiddenAncestor
+        else { return false }
+        return view.bounds.contains(view.convert(event.locationInWindow, from: nil))
+    }
+
     static func claimFirstResponder() {
         if let view = current, let window = view.window {
             window.makeFirstResponder(view)

@@ -115,7 +115,7 @@ final class AppModel {
     var searchText = "" {
         didSet { rebuildVisibleResults() }
     }
-    var librarySort: LibrarySort = .filename {
+    var librarySort: LibrarySort = .capturedAt {
         didSet { rebuildVisibleResults() }
     }
     var sortAscending = true {
@@ -153,7 +153,13 @@ final class AppModel {
     var duplicatesKeyboardActive = 0
     var duplicateSelectedGroupID: UUID?
     var duplicatePendingDelete: DuplicateKeepRequest?
-    var pendingMissingDeleteIDs: Set<UUID>?
+    var pendingMissingDeleteIDs: Set<UUID>? {
+        didSet {
+            // 確認框收起來時標題還在淡出，筆數留著上一次的，不會閃成 0。
+            if let pendingMissingDeleteIDs { missingDeleteDialogCount = pendingMissingDeleteIDs.count }
+        }
+    }
+    private(set) var missingDeleteDialogCount = 0
     var pendingAIConfirmation = false
     var localAIDownloadProgress: [LocalAIScheme: Double] = [:]
     var localAIDownloadError: [LocalAIScheme: String] = [:]
@@ -211,6 +217,10 @@ final class AppModel {
     private var securityScopes: [UUID: URL] = [:]
     private var lastProgressPublish: TimeInterval = 0
     private var keyMonitor: Any?
+    private var mouseMonitor: Any?
+    /// 媒體庫視窗裡最後一下點在格線上（或程式把鍵盤交給格線）。`libraryGridFocused` 點地圖、資料欄後
+    /// 還會留著（方向鍵靠它），⌘⌫ 刪紀錄要更嚴，所以另外記。
+    private var libraryGridClickedLast = false
     private var fullscreenObserver: NSObjectProtocol?
     private var fullscreenEnterObserver: NSObjectProtocol?
     private var discardedFootageIDs: Set<UUID> = []
@@ -595,6 +605,10 @@ final class AppModel {
         }
         if let pending = pendingItineraryDelete, offlineIDs.contains(pending.warehouseID) {
             pendingItineraryDelete = nil
+        }
+        if let pending = pendingMissingDeleteIDs,
+           pending.contains(where: { footage(id: $0).map { offlineIDs.contains($0.warehouseID) } ?? true }) {
+            pendingMissingDeleteIDs = nil
         }
         if let prompt = itineraryRenamePrompt, offlineIDs.contains(prompt.warehouseID) {
             itineraryRenamePrompt = nil
@@ -1821,6 +1835,7 @@ final class AppModel {
         switch GridRevealPolicy.decide(id: id, visibleIDs: visibleResults.map(\.id)) {
         case .reveal:
             libraryGridFocused = true
+            libraryGridClickedLast = true
             selectionAnchorID = id
             gridRevealRequest = GridRevealRequest(footageID: id)
         case .hiddenByFilter:
@@ -3200,6 +3215,7 @@ final class AppModel {
 
     func activateMediaListKeys() {
         libraryGridFocused = true
+        libraryGridClickedLast = true
         if Self.isLibraryKeyWindow {
             GridFocusCatcher.claimFirstResponder()
         }
@@ -3392,14 +3408,44 @@ final class AppModel {
         }
     }
 
-    func proposeDeleteMissing(_ ids: Set<UUID>) {
-        let missing = Set(ids.compactMap { footage(id: $0) }.filter { $0.status == .missing }.map(\.id))
-        guard !missing.isEmpty else { return }
-        pendingMissingDeleteIDs = missing
+    // MARK: - 刪除找不到的紀錄（只刪資料，永遠不碰檔案）
+
+    /// 右鍵選單：點的那支在選取裡就看整個選取，否則只看那一支；只刪其中「找不到」的紀錄。
+    func requestDeleteMissing(clicked id: UUID) {
+        requestDeleteMissing(MissingDeletePolicy.candidateIDs(clicked: id, selectedIDs: selectedIDs))
     }
 
+    /// 右鍵選單上要刪的筆數（只算找不到的）。
+    func missingDeleteCount(clicked id: UUID) -> Int {
+        MissingDeletePolicy.targetIDs(clicked: id, selectedIDs: selectedIDs) { self.footage(id: $0)?.status }.count
+    }
+
+    /// ⌘⌫ 與檢視器：刪選取裡找不到的紀錄。
+    func requestDeleteMissingInSelection() {
+        requestDeleteMissing(selectedIDs)
+    }
+
+    /// 一筆直接刪；兩筆以上先問。檔案還在的直接略過，不報錯；倉庫沒接上的也略過，狀態列說幾筆。
+    func requestDeleteMissing(_ ids: Set<UUID>) {
+        guard pendingMissingDeleteIDs == nil else { return }
+        let missing = MissingDeletePolicy.missingIDs(in: ids) { self.footage(id: $0)?.status }
+        guard !missing.isEmpty else { return }
+        let split = MissingDeletePolicy.split(missing, isOnline: isMissingRecordWritable)
+        guard !split.deletable.isEmpty else {
+            reportMissingDelete(failed: 0, skippedOffline: split.offline.count)
+            return
+        }
+        if MissingDeletePolicy.needsConfirmation(count: split.deletable.count) {
+            pendingMissingDeleteIDs = split.deletable
+            reportMissingDelete(failed: 0, skippedOffline: split.offline.count)
+        } else {
+            removeMissingRecords(split.deletable, skippedOffline: split.offline.count)
+        }
+    }
+
+    /// 「找不到的」清單上方的「全部刪掉」：兩筆以上會先問。
     func proposeDeleteAllVisibleMissing() {
-        proposeDeleteMissing(visibleMissingIDs)
+        requestDeleteMissing(visibleMissingIDs)
     }
 
     func cancelMissingDelete() {
@@ -3409,12 +3455,46 @@ final class AppModel {
     func confirmDeleteMissing() {
         guard let ids = pendingMissingDeleteIDs else { return }
         pendingMissingDeleteIDs = nil
-        removeMissingRecords(ids)
+        // 確認框開著時倉庫可能被拔掉，再分一次。
+        let split = MissingDeletePolicy.split(ids, isOnline: isMissingRecordWritable)
+        guard !split.deletable.isEmpty else {
+            reportMissingDelete(failed: 0, skippedOffline: split.offline.count)
+            return
+        }
+        removeMissingRecords(split.deletable, skippedOffline: split.offline.count)
     }
 
-    private func removeMissingRecords(_ ids: Set<UUID>) {
+    /// 紀錄寫在倉庫裡的資料庫，倉庫沒接上（或正在退出）就刪不到。
+    private func isMissingRecordWritable(_ footageID: UUID) -> Bool {
+        guard let warehouseID = footage(id: footageID)?.warehouseID else { return false }
+        return databases[warehouseID] != nil
+            && !ejectingWarehouseIDs.contains(warehouseID)
+            && warehouses.first(where: { $0.id == warehouseID })?.isOnline == true
+    }
+
+    private func reportMissingDelete(failed: Int, skippedOffline: Int) {
+        var parts: [String] = []
+        if skippedOffline > 0 {
+            parts.append(String(format: String(localized: "missing.deleteSkippedOffline"), locale: .current, skippedOffline))
+        }
+        if failed > 0 {
+            parts.append(String(format: String(localized: "missing.deleteFailed"), locale: .current, failed))
+            statusMessage = parts.joined(separator: " ")
+        } else if !parts.isEmpty {
+            showTemporaryStatus(parts.joined(separator: " "))
+        }
+    }
+
+    /// 只刪資料庫紀錄，而且只刪狀態仍是「找不到」的；磁碟上的檔案一律不動。
+    private func removeMissingRecords(_ ids: Set<UUID>, skippedOffline: Int = 0) {
         let items = ids.compactMap { footage(id: $0) }.filter { $0.status == .missing }
-        guard !items.isEmpty else { return }
+        guard !items.isEmpty else {
+            reportMissingDelete(failed: 0, skippedOffline: skippedOffline)
+            return
+        }
+        // 刪之前的畫面順序，刪完拿來找下一支。
+        let order = visibleResults.map(\.id)
+        let previousSelection = selectedIDs
         discardedFootageIDs.formUnion(items.map(\.id))
         let grouped = Dictionary(grouping: items, by: \.warehouseID)
         var removed = Set<UUID>()
@@ -3441,13 +3521,25 @@ final class AppModel {
             }
         }
         selectedIDs.subtract(removed)
-        if let focusedFootageID, removed.contains(focusedFootageID) {
-            self.focusedFootageID = selectedIDs.first
+        let focusRemoved = focusedFootageID.map { removed.contains($0) } ?? false
+        let selectionEmptied = selectedIDs.isEmpty && !removed.isDisjoint(with: previousSelection)
+        if focusRemoved || selectionEmptied {
+            // 焦點移到畫面上的下一支（最後一支就往前）。選取裡還有別的，就只在選取裡找。
+            let remaining = selectedIDs
+            let next = MissingDeletePolicy.nextFocus(
+                order: order,
+                removed: removed,
+                anchor: focusedFootageID
+            ) { remaining.isEmpty || remaining.contains($0) }
+            if remaining.isEmpty, let next {
+                selectOnly(next)
+                selectionAnchorID = next
+            } else {
+                focusedFootageID = next ?? selectedIDs.first
+            }
             presentFocusedMedia()
         }
-        if failed > 0 {
-            statusMessage = String(format: String(localized: "missing.deleteFailed"), locale: .current, failed)
-        }
+        reportMissingDelete(failed: failed, skippedOffline: skippedOffline)
     }
 
     private func rememberRecentCustomTags(_ values: [String]) {
@@ -3953,6 +4045,12 @@ final class AppModel {
             guard let self else { return event }
             return self.handlePlaybackKey(event)
         }
+        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            if event.window?.identifier?.rawValue == AppModel.libraryWindowID {
+                self?.libraryGridClickedLast = GridFocusCatcher.contains(event)
+            }
+            return event
+        }
         fullscreenObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didExitFullScreenNotification,
             object: nil,
@@ -3978,6 +4076,10 @@ final class AppModel {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
+        if let mouseMonitor {
+            NSEvent.removeMonitor(mouseMonitor)
+            self.mouseMonitor = nil
+        }
         if let fullscreenObserver {
             NotificationCenter.default.removeObserver(fullscreenObserver)
             self.fullscreenObserver = nil
@@ -3996,6 +4098,7 @@ final class AppModel {
         if Self.isEditingText { return event }
         if handleLibrarySelectAllKey(event) { return nil }
         if handleSidebarItineraryDeleteKey(event) { return nil }
+        if handleGridDeleteKey(event) { return nil }
         let shortcuts = preference.shortcuts
         if playback.isPlaying, playback.canPlay {
             if shortcuts.matches(event, .gridLeft) {
@@ -4149,6 +4252,24 @@ final class AppModel {
         ) else { return false }
         guard pendingItineraryDelete == nil else { return true }
         requestDeleteSelectedItinerary()
+        return true
+    }
+
+    /// 媒體格有焦點時按 ⌘⌫：刪選取裡找不到的紀錄（一筆直接刪，兩筆以上先問）。不碰檔案。
+    private func handleGridDeleteKey(_ event: NSEvent) -> Bool {
+        guard ShortcutKeyPolicy.allowsGridDelete(
+            window: Self.currentShortcutWindow,
+            keyCode: event.keyCode,
+            modifiers: event.modifierFlags,
+            sidebarFocused: Self.isFocusInSidebar(),
+            gridHasFocus: libraryGridFocused && libraryGridClickedLast,
+            isEditingText: Self.isEditingText,
+            isFullscreen: playback.isFullscreen,
+            duplicatesActive: duplicatesKeyboardActive > 0,
+            hasMissingSelection: !selectedMissingFootage.isEmpty
+        ) else { return false }
+        guard pendingMissingDeleteIDs == nil else { return true }
+        requestDeleteMissingInSelection()
         return true
     }
 

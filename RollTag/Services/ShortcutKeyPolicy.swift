@@ -101,6 +101,28 @@ enum ShortcutKeyPolicy {
         return significant.isEmpty || significant == .command
     }
 
+    /// 媒體格有焦點時按 ⌘⌫：刪選取裡「找不到」的紀錄（兩筆以上會先問），不碰檔案。
+    /// 只認 ⌘⌫，單按 ⌫ 不算，免得誤刪。焦點在側欄（行程的 ⌫ / ⌘⌫）或文字欄位時不接。
+    /// 選取裡沒有找不到的，就不接，按鍵照常往下傳。
+    /// `gridHasFocus` 要是真的在格線上：最後一下點在格線（或程式把鍵盤交給格線），不是點地圖、資料欄之後還留著的舊旗標。
+    static func allowsGridDelete(
+        window: ShortcutKeyWindow,
+        keyCode: UInt16,
+        modifiers: NSEvent.ModifierFlags,
+        sidebarFocused: Bool,
+        gridHasFocus: Bool,
+        isEditingText: Bool,
+        isFullscreen: Bool,
+        duplicatesActive: Bool,
+        hasMissingSelection: Bool
+    ) -> Bool {
+        guard keyCode == ShortcutKeys.delete, window == .library else { return false }
+        guard !sidebarFocused, gridHasFocus, !isEditingText else { return false }
+        guard !isFullscreen, !duplicatesActive, hasMissingSelection else { return false }
+        let significant = modifiers.intersection([.command, .shift, .option, .control])
+        return significant == .command
+    }
+
     static func allowsPlayback(window: ShortcutKeyWindow) -> Bool {
         switch window {
         case .library, .playerStage:
