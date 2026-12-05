@@ -237,6 +237,8 @@ struct DuplicatesWorkspace: View {
         if let selectedGroupID, groups.contains(where: { $0.id == selectedGroupID }) {
             return
         }
+        // The selected group left the list (e.g. its warehouse went offline): move to the first one still listed.
+        // Only this view's own state; the library selection and focus are left alone.
         selectedGroupID = groups.first?.id
         keeperID = groups.first?.members.first?.id
     }

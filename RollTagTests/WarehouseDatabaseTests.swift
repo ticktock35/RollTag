@@ -134,3 +134,48 @@ final class WarehouseDatabaseTests: XCTestCase {
         XCTAssertTrue(try db.allFootage().isEmpty)
     }
 }
+
+final class DuplicateGroupIdentityTests: XCTestCase {
+    func testRescanKeepsGroupIDAndResolution() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("rolltag-db-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try WarehouseDatabase(rootURL: root, warehouseID: UUID())
+        let records = [snap("a.mov", hash: "same"), snap("b.mov", hash: "same"), snap("c.mov", hash: "other"), snap("d.mov", hash: "other")]
+        let outcome = ReconcileOutcome(records: records, hashedPaths: [], duplicateHashes: ["other", "same"])
+        try db.apply(outcome: outcome)
+        let first = try db.duplicateGroups()
+        XCTAssertEqual(first.count, 2)
+        let kept = try XCTUnwrap(first.first(where: { $0.contentHash == "other" }))
+        try db.setResolution(groupID: kept.id, resolution: .keepSeparate)
+
+        try db.apply(outcome: outcome)
+        let second = try db.duplicateGroups()
+        XCTAssertEqual(Set(second.map(\.id)), Set(first.map(\.id)))
+        XCTAssertEqual(second.first(where: { $0.id == kept.id })?.resolution, .keepSeparate)
+        XCTAssertEqual(second.first(where: { $0.contentHash == "same" })?.resolution, .unresolved)
+    }
+
+    func testFailedApplyLeavesPreviousState() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("rolltag-db-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try WarehouseDatabase(rootURL: root, warehouseID: UUID())
+        try db.apply(outcome: ReconcileOutcome(records: [snap("a.mov", hash: "h")], hashedPaths: [], duplicateHashes: []))
+        // Second record reuses a path (UNIQUE): the batch fails half way and must roll back as a whole.
+        let bad = ReconcileOutcome(records: [snap("new.mov", hash: "n"), snap("a.mov", hash: "x")], hashedPaths: [], duplicateHashes: [])
+        XCTAssertThrowsError(try db.apply(outcome: bad))
+        XCTAssertEqual(try db.allFootage().map(\.relativePath), ["a.mov"])
+        // The connection is usable again afterwards.
+        try db.apply(outcome: ReconcileOutcome(records: [snap("b.mov", hash: "h")], hashedPaths: [], duplicateHashes: []))
+        XCTAssertEqual(Set(try db.allFootage().map(\.relativePath)), ["a.mov", "b.mov"])
+    }
+
+    private func snap(_ path: String, hash: String) -> FootageSnapshot {
+        FootageSnapshot(
+            id: UUID(), relativePath: path, filename: path, size: 1, mtime: 1, contentHash: hash, phash: nil,
+            status: .available, tags: [], userNotes: "", parentID: nil, duration: nil, width: nil, height: nil,
+            capturedAt: nil, needsReanalysis: false
+        )
+    }
+}

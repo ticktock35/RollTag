@@ -253,7 +253,13 @@ enum ReconcileService {
                 continue
             }
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { continue }
-            if values.isDirectory == true { continue }
+            if values.isDirectory == true {
+                // Leftovers of an interrupted macOS save / export hold copies of real clips: false duplicates.
+                if ScanSkip.isTemporarySaveFolder(url.lastPathComponent) {
+                    enumerator.skipDescendants()
+                }
+                continue
+            }
             guard values.isRegularFile == true else { continue }
             let ext = url.pathExtension.lowercased()
             guard MediaConstants.supportedExtensions.contains(ext) else { continue }
@@ -275,6 +281,23 @@ enum ReconcileService {
         guard path.hasPrefix(rootPath) else { return url.lastPathComponent }
         let rest = path.dropFirst(rootPath.count)
         return rest.first == "/" ? String(rest.dropFirst()) : String(rest)
+    }
+}
+
+/// Folders the scanner never walks into, besides `.rolltag` and hidden items.
+enum ScanSkip {
+    /// macOS safe-save / export temp folder: `<name>.sb-<8 hex>-<6 letters or digits>`,
+    /// e.g. `DJI_0006_D.MP4.sb-1782638e-GrL5m8`.
+    private static let safeSavePattern = try! NSRegularExpression(pattern: "^.+\\.sb-[0-9A-Fa-f]{8}-[A-Za-z0-9]{6}\\z")
+    /// `(A Document Being Saved By <App>)`, optionally numbered: `(A Document Being Saved By TextEdit 2)`.
+    private static let documentBeingSavedPattern = try! NSRegularExpression(pattern: "^\\(A Document Being Saved By [^()]+\\)\\z")
+
+    /// Strict on purpose: an ordinary folder such as `my.sb-trip` or `cafe.sb-cafe-trip` is still scanned.
+    static func isTemporarySaveFolder(_ name: String) -> Bool {
+        if name == ".TemporaryItems" { return true }
+        let range = NSRange(name.startIndex..., in: name)
+        return safeSavePattern.firstMatch(in: name, range: range) != nil
+            || documentBeingSavedPattern.firstMatch(in: name, range: range) != nil
     }
 }
 

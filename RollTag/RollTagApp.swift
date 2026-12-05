@@ -16,7 +16,9 @@ final class RollTagAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct RollTagApp: App {
     @NSApplicationDelegateAdaptor(RollTagAppDelegate.self) private var appDelegate
-    @State private var model = AppModel()
+    @State private var model = AppEnvironment.isRunningTests
+        ? AppModel(store: PreferenceStore(homeDirectory: AppEnvironment.testHostHomeDirectory()))
+        : AppModel()
 
     var body: some Scene {
         WindowGroup {
@@ -24,6 +26,8 @@ struct RollTagApp: App {
                 .frame(minWidth: 1180, minHeight: 760)
                 .rollTagFontSize(model.preference.fontSizeStep)
                 .onAppear {
+                    // Hosting XCTest: no preference load, volume monitor, scan or database writes on real warehouses.
+                    guard !AppEnvironment.isRunningTests else { return }
                     appDelegate.model = model
                     model.start()
                 }

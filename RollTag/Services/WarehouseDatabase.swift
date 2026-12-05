@@ -102,16 +102,19 @@ final class WarehouseDatabase {
         }
     }
 
+    /// One transaction: a process killed half way leaves the previous state, not a half-written batch.
     func apply(outcome: ReconcileOutcome) throws {
-        let existing = try Set(allFootage().map(\.id))
-        for record in outcome.records {
-            if existing.contains(record.id) {
-                try update(record)
-            } else {
-                try insert(record)
+        try inTransaction {
+            let existing = try Set(allFootage().map(\.id))
+            for record in outcome.records {
+                if existing.contains(record.id) {
+                    try update(record)
+                } else {
+                    try insert(record)
+                }
             }
+            try refreshDuplicateGroups(hashes: outcome.duplicateHashes)
         }
-        try refreshDuplicateGroups(hashes: outcome.duplicateHashes)
         let keep = Set(outcome.records.filter { $0.status == .available }.map(\.id))
         ThumbnailService.sweepOrphanThumbnails(in: thumbsURL, keep: keep)
     }
@@ -312,11 +315,17 @@ final class WarehouseDatabase {
     }
 
     func refreshDuplicateGroups(hashes: [String]) throws {
-        let previous = try query("SELECT content_hash, resolution FROM duplicate_groups;")
+        let previous = try query("SELECT id, content_hash, resolution FROM duplicate_groups;")
         var previousByHash: [String: String] = [:]
+        // Same content hash keeps its group id across rescans, so the duplicates selection and a pending
+        // trash confirmation survive a rescan while the group still exists.
+        var previousIDByHash: [String: UUID] = [:]
         for row in previous {
             if let hash = row["content_hash"], !hash.isEmpty {
                 previousByHash[hash] = row["resolution"] ?? DuplicateResolution.unresolved.rawValue
+                if previousIDByHash[hash] == nil, let id = row["id"].flatMap(UUID.init(uuidString:)) {
+                    previousIDByHash[hash] = id
+                }
             }
         }
         try execute("DELETE FROM duplicate_members;")
@@ -324,7 +333,7 @@ final class WarehouseDatabase {
         let footage = try allFootage()
         let grouped = Dictionary(grouping: footage.filter { $0.status == .available && $0.contentHash != nil }) { $0.contentHash! }
         for (hash, items) in grouped where items.count > 1 {
-            let groupID = UUID()
+            let groupID = previousIDByHash[hash] ?? UUID()
             try execute(
                 "INSERT INTO duplicate_groups (id, content_hash, resolution) VALUES (?, ?, ?);",
                 params: [groupID.uuidString, hash, previousByHash[hash] ?? DuplicateResolution.unresolved.rawValue]
@@ -493,6 +502,17 @@ final class WarehouseDatabase {
         case let number as Double: return number
         case let number as Int: return Double(number)
         default: return nil
+        }
+    }
+
+    private func inTransaction(_ body: () throws -> Void) throws {
+        try execute("BEGIN IMMEDIATE;")
+        do {
+            try body()
+            try execute("COMMIT;")
+        } catch {
+            try? execute("ROLLBACK;")
+            throw error
         }
     }
 

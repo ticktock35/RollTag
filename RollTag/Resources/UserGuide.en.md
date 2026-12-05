@@ -67,6 +67,10 @@ If you pin folders first, only groups with at least one file in that scope are l
 
 Trash only receives the copies you did not keep. Check the keeper before you confirm. Groups you skip stay in the list.
 
+Only warehouses that are connected are listed. If a drive is unplugged or the warehouse is ejected in RollTag, its groups are hidden and left out of the sidebar badge; they come back, unchanged, when you plug it in or click **Reconnect**.
+
+Temporary folders that macOS leaves behind when a save or export is interrupted (named like `DJI_0006_D.MP4.sb-1782638e-GrL5m8`, `(A Document Being Saved By …)`, or `.TemporaryItems`) are not scanned, so the copies inside no longer show up as duplicates. Clips indexed from such a folder before move to **Missing** after a rescan (⌘R), where you can delete the records. RollTag never deletes or moves those temporary files; clean them up in Finder if you want.
+
 ## Retouch review {#retouch}
 
 An export from Lightroom or a phone editor often looks like an earlier photo, but the clock is hours later and GPS is gone. Camera originals are never treated as exports: file types HIF, HEIF, ARW, CR2, CR3, NEF, RAF, ORF, RW2, SRW, PEF, and camera file names starting with DJI_, DSC, _DSC, GOPR, GX0, GH0 or Sony clips like C0001. iPhone HEIC and IMG_ files are not on this list. If another device (another folder) shot something with GPS within 30 minutes, it does not count either: that is a camera original taken nearby (sea and sky shots often look alike). A phone edit saved back into the same folder mid-trip is still listed for you to confirm. **Retouch review** sits under Duplicates in Library. The badge is how many pairs you have not looked at yet.

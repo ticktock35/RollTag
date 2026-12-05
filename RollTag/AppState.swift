@@ -365,7 +365,10 @@ final class AppModel {
 
     func proposeDuplicateKeep(warehouseID: UUID, group: DuplicateGroup, keeperID: UUID) {
         guard duplicatePendingDelete == nil else { return }
-        guard let warehouse = warehouses.first(where: { $0.id == warehouseID }) else { return }
+        // Only a group still in the list (its warehouse connected) can be acted on.
+        guard DuplicateIndex.listed(group.id, in: scopedDuplicateGroups) != nil,
+              let warehouse = warehouses.first(where: { $0.id == warehouseID }), warehouse.isOnline
+        else { return }
         let members = duplicateMembers((warehouse, group))
         guard let keeper = members.first(where: { $0.id == keeperID }) ?? members.first else { return }
         duplicateSelectedGroupID = group.id
@@ -396,8 +399,13 @@ final class AppModel {
 
     func confirmDuplicateTrash() {
         guard let pending = duplicatePendingDelete else { return }
+        // Act on the group as listed now (a rescan may have changed its members), never on a vanished one.
+        guard let current = DuplicateIndex.refreshed(pending, in: scopedDuplicateGroups) else {
+            duplicatePendingDelete = nil
+            return
+        }
         resolveDuplicates(
-            group: pending.group,
+            group: current.group,
             warehouseID: pending.warehouseID,
             keeperID: pending.keeperID,
             unionTags: true,
@@ -575,6 +583,7 @@ final class AppModel {
                 manuallyEjected = WarehouseEject.markingUnmounted(manuallyEjected, unmounted: nil, folderGone: gone)
             }
         }
+        let onlineBefore = warehouses.map { [$0.id: $0.isOnline] }
         warehouses = preference.warehouses.map { item in
             let existing = warehouses.first(where: { $0.id == item.id })
             let online = isAvailable(item)
@@ -598,6 +607,10 @@ final class AppModel {
             )
         }
         refreshWarehouseVolumes()
+        // Duplicate groups and the sidebar count follow online state right away, even before the next reload.
+        if warehouses.map({ [$0.id: $0.isOnline] }) != onlineBefore {
+            rebuildVisibleResults()
+        }
         // 直接拔線時沒有退出流程幫忙換選取；正在看的行程倉庫離線了，就換到「全部」，也不寫回鏡頭位置。
         let offlineIDs = Set(warehouses.filter { !$0.isOnline }.map(\.id))
         if let fallback = ItineraryOfflinePolicy.fallbackSelection(sidebarSelection, offlineWarehouseIDs: offlineIDs) {
@@ -2666,7 +2679,9 @@ final class AppModel {
         keepSeparate: Bool,
         deleteOthers: Bool = false
     ) {
-        guard let db = databases[warehouseID], let warehouse = warehouses.first(where: { $0.id == warehouseID }) else { return }
+        guard let db = databases[warehouseID], let warehouse = warehouses.first(where: { $0.id == warehouseID }),
+              warehouse.isOnline
+        else { return }
         let members = group.memberIDs.compactMap { warehouse.footageByID[$0] }
         let others = members.filter { $0.id != keeperID }
         do {
@@ -2718,9 +2733,12 @@ final class AppModel {
     }
 
     func keepAllDuplicateGroups(_ items: [ResolvedDuplicateGroup]) {
-        let grouped = Dictionary(grouping: items, by: \.warehouseID)
+        let listed = items.filter { DuplicateIndex.listed($0.id, in: scopedDuplicateGroups) != nil }
+        let grouped = Dictionary(grouping: listed, by: \.warehouseID)
         for (warehouseID, list) in grouped {
-            guard let db = databases[warehouseID] else { continue }
+            guard let db = databases[warehouseID],
+                  warehouses.first(where: { $0.id == warehouseID })?.isOnline == true
+            else { continue }
             for item in list {
                 try? db.setResolution(groupID: item.group.id, resolution: .keepSeparate)
             }
@@ -3990,6 +4008,14 @@ final class AppModel {
             duplicateGroups: scopedDuplicateGroups.count,
             retouchPairs: scopedRetouchPairs.count
         )
+        // A group that left the list (its warehouse went offline or was ejected, or it was regrouped) takes its
+        // pending delete and the duplicates selection with it. The view picks the first group still listed.
+        if let pending = duplicatePendingDelete {
+            duplicatePendingDelete = DuplicateIndex.refreshed(pending, in: scopedDuplicateGroups)
+        }
+        if duplicateSelectedGroupID != nil, DuplicateIndex.listed(duplicateSelectedGroupID, in: scopedDuplicateGroups) == nil {
+            duplicateSelectedGroupID = nil
+        }
         if case .collection(.duplicates) = sidebarSelection {
             visibleResults = []
             libraryEpoch += 1
