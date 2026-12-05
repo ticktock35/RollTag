@@ -3130,6 +3130,38 @@
         }
       }
     },
+    "settings.playback.waveform" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show audio waveform above the progress bar"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在進度條上方顯示聲音波形"
+          }
+        }
+      }
+    },
+    "settings.playback.waveform.detail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Green peaks like DaVinci Resolve, so you can see loud and quiet parts while scrubbing. Worked out the first time you select or play a clip, and kept in the warehouse’s .rolltag folder. Clips without an audio track show none; a silent track shows a flat line."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "像 DaVinci Resolve 的綠色波形，拉進度條時看得出哪裡大聲、哪裡安靜。第一次選到或播放某支片時才計算，存在倉庫的 .rolltag 資料夾裡。沒有音軌的片段不顯示；有音軌但無聲的是一條平線。"
+          }
+        }
+      }
+    },
     "missing.deleteRecordsOnly" : {
       "localizations" : {
         "en" : {
@@ -3512,6 +3544,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拉時間軸"
+          }
+        }
+      }
+    },
+    "player.waveform" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio waveform: click or drag to jump"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聲音波形：點一下或拖曳就跳到那裡"
           }
         }
       }

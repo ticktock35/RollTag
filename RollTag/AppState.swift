@@ -193,6 +193,7 @@ final class AppModel {
     /// 「重新連上」, or that volume mounting again brings them back. Nothing else does.
     private(set) var manuallyEjected: [UUID: ReleasedWarehouse] = [:]
     let playback = PreviewPlayback()
+    let waveforms = AudioWaveformController()
 
     let catalog: TagCatalog
 
@@ -285,6 +286,34 @@ final class AppModel {
 
     var visibleMissingIDs: Set<UUID> {
         Set(visibleResults.compactMap { $0.footage.status == .missing ? $0.id : nil })
+    }
+
+    /// Waveform for the clip in the player, or nil (setting off, image, offline or ejecting warehouse).
+    func waveformRequest(for media: PreviewMedia?) -> AudioWaveformRequest? {
+        guard let media else { return nil }
+        return waveformRequest(footageID: media.id, url: media.url, kind: media.kind)
+    }
+
+    func waveformRequest(footage: Footage, url: URL) -> AudioWaveformRequest? {
+        waveformRequest(footageID: footage.id, url: url, kind: footage.mediaKind)
+    }
+
+    private func waveformRequest(footageID: UUID, url: URL, kind: MediaKind) -> AudioWaveformRequest? {
+        guard preference.showsAudioWaveform, kind != .image,
+              let warehouse = warehouses.first(where: { $0.footageByID[footageID] != nil }),
+              warehouse.isOnline, !ejectingWarehouseIDs.contains(warehouse.id)
+        else { return nil }
+        return AudioWaveformRequest(
+            footageID: footageID,
+            url: url,
+            kind: kind,
+            warehouseRoot: warehouse.preference.url
+        )
+    }
+
+    func updateShowsAudioWaveform(_ on: Bool) {
+        preference.showsAudioWaveform = on
+        persistPreference()
     }
 
     func footage(id: UUID) -> Footage? {
@@ -949,6 +978,7 @@ final class AppModel {
         if let media = playback.media, inWarehouse(media.url) {
             playback.unload()
         }
+        waveforms.release(root: root)
         if let session = trimSession, ids.contains(session.warehouseID) || inWarehouse(session.url) {
             trimSession = nil
         }

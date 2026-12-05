@@ -10,6 +10,8 @@ struct PreferenceFile: Codable, Equatable {
     var invertTwoFingerPan: Bool
     var primaryDisplayID: UInt32?
     var fontSizeStep: Int
+    /// Audio waveform above the player's scrub bar. Default on; only `false` is written to config.json.
+    var showsAudioWaveform: Bool
 
     static let currentVersion = 1
 
@@ -23,6 +25,7 @@ struct PreferenceFile: Codable, Equatable {
         case invertTwoFingerPan
         case primaryDisplayID
         case fontSizeStep
+        case showsAudioWaveform
     }
 
     static var empty: PreferenceFile {
@@ -38,7 +41,8 @@ struct PreferenceFile: Codable, Equatable {
         recentCustomTags: [String] = [],
         invertTwoFingerPan: Bool = false,
         primaryDisplayID: UInt32? = nil,
-        fontSizeStep: Int = AppFontSize.defaultStep
+        fontSizeStep: Int = AppFontSize.defaultStep,
+        showsAudioWaveform: Bool = true
     ) {
         self.version = version
         self.warehouses = warehouses
@@ -49,6 +53,7 @@ struct PreferenceFile: Codable, Equatable {
         self.invertTwoFingerPan = invertTwoFingerPan
         self.primaryDisplayID = primaryDisplayID
         self.fontSizeStep = AppFontSize.clamped(fontSizeStep)
+        self.showsAudioWaveform = showsAudioWaveform
     }
 
     init(from decoder: Decoder) throws {
@@ -74,6 +79,7 @@ struct PreferenceFile: Codable, Equatable {
         fontSizeStep = AppFontSize.clamped(
             try container.decodeIfPresent(Int.self, forKey: .fontSizeStep) ?? AppFontSize.defaultStep
         )
+        showsAudioWaveform = try container.decodeIfPresent(Bool.self, forKey: .showsAudioWaveform) ?? true
     }
 
     func encode(to encoder: Encoder) throws {
@@ -99,6 +105,9 @@ struct PreferenceFile: Codable, Equatable {
         let step = AppFontSize.clamped(fontSizeStep)
         if step != AppFontSize.defaultStep {
             try container.encode(step, forKey: .fontSizeStep)
+        }
+        if !showsAudioWaveform {
+            try container.encode(showsAudioWaveform, forKey: .showsAudioWaveform)
         }
     }
 }

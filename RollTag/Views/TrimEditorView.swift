@@ -20,6 +20,7 @@ struct TrimEditorView: View {
     @State private var current = 0.0
     @State private var isPlaying = false
     @State private var filmstrip: [NSImage] = []
+    @State private var waveform: AudioWaveform?
     @State private var loop = TrimLoopState()
     @State private var keyMonitor: Any?
     @State private var keyFilter = TrimKeyFilter()
@@ -48,6 +49,13 @@ struct TrimEditorView: View {
             await loadDuration()
             filmstrip = await TrimService.filmstrip(url: url, duration: duration)
             seek(to: start, play: false)
+        }
+        .task(id: WaveformTaskID(url: url, enabled: model.preference.showsAudioWaveform)) {
+            waveform = nil
+            // Shares the player's decode of this clip (and its caches) instead of starting a second one.
+            guard let request = model.waveformRequest(footage: footage, url: url) else { return }
+            let loaded = await AudioWaveformService.load(request)
+            if !Task.isCancelled { waveform = loaded }
         }
         .onAppear {
             markTrimWindow()
@@ -110,16 +118,28 @@ struct TrimEditorView: View {
             .buttonStyle(.plain)
             .help(String(localized: "player.playPause"))
 
-            TrimFilmstrip(
-                images: filmstrip,
-                duration: duration,
-                start: start,
-                end: end,
-                current: current
-            ) { nextStart, nextEnd, preview in
-                applyRange(start: nextStart, end: nextEnd, preview: preview)
+            VStack(spacing: 6) {
+                TrimFilmstrip(
+                    images: filmstrip,
+                    duration: duration,
+                    start: start,
+                    end: end,
+                    current: current
+                ) { nextStart, nextEnd, preview in
+                    applyRange(start: nextStart, end: nextEnd, preview: preview)
+                }
+                .frame(height: 64)
+                if model.preference.showsAudioWaveform, let waveform {
+                    // Same x scale as the filmstrip; the kept range is bright.
+                    AudioWaveformStrip(
+                        waveform: waveform,
+                        brightRange: fraction(start)...max(fraction(start), fraction(end)),
+                        playhead: fraction(current),
+                        timelineDuration: duration
+                    )
+                    .frame(height: 32)
+                }
             }
-            .frame(height: 64)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
@@ -161,6 +181,11 @@ struct TrimEditorView: View {
         }
         .padding(16)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private func fraction(_ seconds: Double) -> Double {
+        guard duration > 0 else { return 0 }
+        return min(max(seconds / duration, 0), 1)
     }
 
     private func loadDuration() async {
@@ -441,6 +466,12 @@ private final class TrimLoopState {
             onReachedEnd()
         }
     }
+}
+
+/// Reload (or drop) the trim waveform when the clip changes or the setting is switched.
+private struct WaveformTaskID: Equatable {
+    var url: URL
+    var enabled: Bool
 }
 
 private struct TrimFilmstrip: View {

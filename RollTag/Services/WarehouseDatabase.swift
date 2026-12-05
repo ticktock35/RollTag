@@ -117,6 +117,7 @@ final class WarehouseDatabase {
         }
         let keep = Set(outcome.records.filter { $0.status == .available }.map(\.id))
         ThumbnailService.sweepOrphanThumbnails(in: thumbsURL, keep: keep)
+        AudioWaveformCache.sweepOrphans(warehouseRoot: rootURL, keep: keep)
     }
 
     func insert(_ snapshot: FootageSnapshot) throws {
@@ -275,6 +276,7 @@ final class WarehouseDatabase {
 
     func removeFootage(id: UUID) throws {
         ThumbnailService.removeStoredThumbnail(at: thumbsURL.appendingPathComponent("\(id.uuidString).jpg"))
+        AudioWaveformCache.remove(footageID: id, warehouseRoot: rootURL)
         try execute("DELETE FROM duplicate_members WHERE footage_id = ?;", params: [id.uuidString])
         try execute("DELETE FROM footage WHERE id = ?;", params: [id.uuidString])
     }

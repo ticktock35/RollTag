@@ -122,6 +122,7 @@ enum MediaConstants {
     static let rolltagDirectory = ".rolltag"
     static let databaseName = "warehouse.sqlite"
     static let thumbsDirectory = "thumbs"
+    static let waveformsDirectory = "waveforms"
     static let gpxDirectory = "gpx"
     static let gpxOffsetsName = "gpx-offsets.json"
     static let gpxAssignmentsName = "gpx-assignments.json"

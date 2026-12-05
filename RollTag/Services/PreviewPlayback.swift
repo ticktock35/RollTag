@@ -41,6 +41,9 @@ final class PreviewPlayback {
     var zoomScale: CGFloat = 1
     var zoomOffset: CGSize = .zero
     private(set) var isHoldSpeed = false
+    /// Bumped by user playback actions (play/pause, skip, scrub, hold for 2×, from any keyboard shortcut or
+    /// control). The player's control bar treats it as activity and shows itself again.
+    private(set) var userActionCount = 0
 
     static let skipSeconds = 5.0
     static let holdRate: Float = 2
@@ -145,6 +148,7 @@ final class PreviewPlayback {
     }
 
     func togglePlayPause() {
+        userActionCount &+= 1
         guard canPlay else { return }
         if isPlaying {
             pause()
@@ -163,6 +167,7 @@ final class PreviewPlayback {
     }
 
     func skip(by seconds: Double) {
+        userActionCount &+= 1
         guard canPlay else { return }
         ensureItemLoaded()
         let next = clampedTime(currentSeconds + seconds)
@@ -171,6 +176,7 @@ final class PreviewPlayback {
     }
 
     func beginHoldSpeed() {
+        userActionCount &+= 1
         guard canPlay, isPlaying else { return }
         isHoldSpeed = true
         if usesWebKitPlayback { return }
@@ -188,6 +194,7 @@ final class PreviewPlayback {
     }
 
     func beginScrubbing() {
+        userActionCount &+= 1
         guard canPlay else { return }
         ensureItemLoaded()
         isScrubbing = true
@@ -199,6 +206,7 @@ final class PreviewPlayback {
     }
 
     func scrub(to seconds: Double) {
+        userActionCount &+= 1
         guard canPlay else { return }
         let clamped = clampedTime(seconds)
         currentSeconds = clamped
@@ -206,6 +214,7 @@ final class PreviewPlayback {
     }
 
     func endScrubbing() {
+        userActionCount &+= 1
         guard isScrubbing else { return }
         isScrubbing = false
         seek(to: currentSeconds, precise: true)

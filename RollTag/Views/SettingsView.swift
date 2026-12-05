@@ -309,6 +309,16 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(String(localized: "settings.playback.waveform"), isOn: Binding(
+                    get: { model.preference.showsAudioWaveform },
+                    set: { model.updateShowsAudioWaveform($0) }
+                ))
+                Text(String(localized: "settings.playback.waveform.detail"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if !model.shortcutCaptureMessage.isEmpty {
                 Text(model.shortcutCaptureMessage)
                     .font(.callout)
