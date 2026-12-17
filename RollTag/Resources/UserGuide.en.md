@@ -46,7 +46,7 @@ Common still formats and camera RAW are supported (HEIC, JPEG, PNG, TIFF, AVIF, 
 - P while playing pauses, enters fullscreen, then resumes from the same time.
 - While a clip plays untouched for 2.5 seconds, the player's control bar fades out and leaves just the picture. Move the mouse over the player, click, or use a playback shortcut to bring it back. It stays while paused, while you scrub, or while a menu is open. In fullscreen the top and bottom bars also hide after 2.5 seconds.
 - Video and audio tiles drag the same way: the other app receives the original file path.
-- With a single video selected, **Trim** on the right cuts a new file.
+- With a single video selected, **Trim** on the right cuts a new file. A long clip shows a spinner while the filmstrip is built, and a progress bar while the new file is saved.
 - If the player says the file is not on disk, it may have been renamed, moved, or replaced by a `_beauty` copy. Tags stay in the library.
 - If the player cannot play a file that is still there, use **Open with default app**, or **Other apps** for QuickTime, Preview, or a picker. The grid context menu has the same action.
 - With two or more displays, **Window → Dual Screen** puts the player and tagging inspector on the primary display, and keeps search plus the media list on the other. **Primary Display** chooses which screen is primary. Closing the player window leaves dual-screen mode.

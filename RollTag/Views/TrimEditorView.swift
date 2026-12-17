@@ -20,6 +20,9 @@ struct TrimEditorView: View {
     @State private var current = 0.0
     @State private var isPlaying = false
     @State private var filmstrip: [NSImage] = []
+    @State private var isPreparingStrip = true
+    @State private var stripDone = 0
+    @State private var stripTotal = 0
     @State private var waveform: AudioWaveform?
     @State private var loop = TrimLoopState()
     @State private var keyMonitor: Any?
@@ -46,9 +49,23 @@ struct TrimEditorView: View {
         .background(TrimWindowAnchor())
         .frame(minWidth: 720, minHeight: 620)
         .task(id: url) {
+            isPreparingStrip = true
+            stripDone = 0
+            stripTotal = TrimService.filmstripCount
             await loadDuration()
-            filmstrip = await TrimService.filmstrip(url: url, duration: duration)
+            filmstrip = await TrimService.filmstrip(url: url, duration: duration) { done, total in
+                Task { @MainActor in
+                    stripDone = done
+                    stripTotal = total
+                }
+            }
+            isPreparingStrip = false
             seek(to: start, play: false)
+        }
+        .overlay {
+            if let fraction = model.trimExportFraction {
+                trimExportOverlay(fraction)
+            }
         }
         .task(id: WaveformTaskID(url: url, enabled: model.preference.showsAudioWaveform)) {
             waveform = nil
@@ -119,14 +136,20 @@ struct TrimEditorView: View {
             .help(String(localized: "player.playPause"))
 
             VStack(spacing: 6) {
-                TrimFilmstrip(
-                    images: filmstrip,
-                    duration: duration,
-                    start: start,
-                    end: end,
-                    current: current
-                ) { nextStart, nextEnd, preview in
-                    applyRange(start: nextStart, end: nextEnd, preview: preview)
+                ZStack {
+                    TrimFilmstrip(
+                        images: filmstrip,
+                        duration: duration,
+                        start: start,
+                        end: end,
+                        current: current
+                    ) { nextStart, nextEnd, preview in
+                        applyRange(start: nextStart, end: nextEnd, preview: preview)
+                    }
+                    .allowsHitTesting(!isPreparingStrip && model.trimExportFraction == nil)
+                    if isPreparingStrip {
+                        stripWait
+                    }
                 }
                 .frame(height: 64)
                 if model.preference.showsAudioWaveform, let waveform {
@@ -168,6 +191,50 @@ struct TrimEditorView: View {
                 .foregroundStyle(.white)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var stripWait: some View {
+        VStack(spacing: 6) {
+            ProgressView()
+                .controlSize(.small)
+                .tint(.white)
+            if stripTotal > 0 {
+                ProgressView(value: Double(stripDone), total: Double(max(stripTotal, 1)))
+                    .frame(width: 160)
+                    .tint(.white)
+            }
+            Text(String(localized: "trim.preparingStrip"))
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.85))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func trimExportOverlay(_ fraction: Double) -> some View {
+        ZStack {
+            Color.black.opacity(0.45)
+            VStack(spacing: 12) {
+                ProgressView()
+                    .controlSize(.regular)
+                    .tint(.white)
+                ProgressView(value: min(max(fraction, 0), 1))
+                    .frame(width: 240)
+                    .tint(.white)
+                Text(exportCaption(fraction))
+                    .font(.callout)
+                    .foregroundStyle(.white)
+            }
+            .padding(22)
+            .background(.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    private func exportCaption(_ fraction: Double) -> String {
+        let title = String(localized: "trim.exporting")
+        guard fraction >= 0.01 else { return title }
+        return "\(title) \(Int((min(max(fraction, 0), 1) * 100).rounded()))%"
     }
 
     private var savePanel: some View {

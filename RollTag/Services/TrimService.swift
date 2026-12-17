@@ -10,7 +10,8 @@ enum TrimService {
         source: URL,
         destination: URL,
         start: Double,
-        end: Double
+        end: Double,
+        onProgress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws {
         let asset = AVURLAsset(url: source)
         let duration = try await asset.load(.duration)
@@ -30,7 +31,10 @@ enum TrimService {
         session.outputURL = destination
         session.outputFileType = inferredFileType(for: destination)
         session.timeRange = range
+        let pump = TrimExportProgressPump(session: session, onProgress: onProgress)
+        pump.start()
         await session.export()
+        pump.stop(completed: session.status == .completed)
         if session.status != .completed {
             throw TrimError.failed(session.error?.localizedDescription ?? "export failed")
         }
@@ -120,7 +124,12 @@ enum TrimService {
         return (nextStart, nextEnd)
     }
 
-    static func filmstrip(url: URL, duration: Double, count: Int = filmstripCount) async -> [NSImage] {
+    static func filmstrip(
+        url: URL,
+        duration: Double,
+        count: Int = filmstripCount,
+        onProgress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }
+    ) async -> [NSImage] {
         let frames = max(count, 2)
         let length = max(duration, minimumDuration)
         return await Task.detached(priority: .utility) { () -> [NSImage] in
@@ -134,8 +143,10 @@ enum TrimService {
             for index in 0..<frames {
                 let seconds = length * (Double(index) + 0.5) / Double(frames)
                 let time = CMTime(seconds: seconds, preferredTimescale: 600)
-                guard let cg = try? generator.copyCGImage(at: time, actualTime: nil) else { continue }
-                images.append(NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
+                if let cg = try? generator.copyCGImage(at: time, actualTime: nil) {
+                    images.append(NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
+                }
+                onProgress(index + 1, frames)
             }
             return images
         }.value
@@ -146,6 +157,39 @@ enum TrimService {
         case "mov": return .mov
         case "m4v": return .m4v
         default: return .mp4
+        }
+    }
+}
+
+private final class TrimExportProgressPump: @unchecked Sendable {
+    private let session: AVAssetExportSession
+    private let onProgress: @Sendable (Double) -> Void
+    private var task: Task<Void, Never>?
+
+    init(session: AVAssetExportSession, onProgress: @escaping @Sendable (Double) -> Void) {
+        self.session = session
+        self.onProgress = onProgress
+    }
+
+    func start() {
+        task = Task { [session, onProgress] in
+            var last = -1.0
+            while !Task.isCancelled {
+                let next = min(max(Double(session.progress), 0), 1)
+                if last < 0 || abs(next - last) >= 0.01 {
+                    last = next
+                    onProgress(next)
+                }
+                try? await Task.sleep(nanoseconds: 150_000_000)
+            }
+        }
+    }
+
+    func stop(completed: Bool) {
+        task?.cancel()
+        task = nil
+        if completed {
+            onProgress(1)
         }
     }
 }

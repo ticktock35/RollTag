@@ -6586,6 +6586,22 @@
         }
       }
     },
+    "trim.exporting" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving this clip"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在剪出這一段"
+          }
+        }
+      }
+    },
     "trim.export" : {
       "localizations" : {
         "en" : {
@@ -6699,6 +6715,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "出點"
+          }
+        }
+      }
+    },
+    "trim.preparingStrip" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing the filmstrip"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在準備片帶"
           }
         }
       }

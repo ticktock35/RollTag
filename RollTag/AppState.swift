@@ -150,6 +150,8 @@ final class AppModel {
     var scanProgress: ScanProgress?
     var focusedFootageID: UUID?
     var trimSession: TrimSession?
+    /// 0…1 while a trim export is writing. Nil when idle.
+    var trimExportFraction: Double?
     var duplicatesKeyboardActive = 0
     var duplicateSelectedGroupID: UUID?
     var duplicatePendingDelete: DuplicateKeepRequest?
@@ -2826,13 +2828,21 @@ final class AppModel {
         }
         let relative = TrimService.warehouseRelativePath(of: destination, warehouseRoot: root)
         isBusy = true
-        defer { isBusy = false }
+        trimExportFraction = 0
+        defer {
+            isBusy = false
+            trimExportFraction = nil
+        }
         do {
             let accessed = destination.startAccessingSecurityScopedResource()
             defer {
                 if accessed { destination.stopAccessingSecurityScopedResource() }
             }
-            try await TrimService.exportClip(source: source, destination: destination, start: start, end: end)
+            try await TrimService.exportClip(source: source, destination: destination, start: start, end: end) { [weak self] fraction in
+                Task { @MainActor in
+                    self?.noteTrimExportFraction(fraction)
+                }
+            }
             if let relative {
                 let created = try registerTrimmedClip(
                     footage: footage,
@@ -2856,6 +2866,13 @@ final class AppModel {
             statusMessage = error.localizedDescription
             return false
         }
+    }
+
+    private func noteTrimExportFraction(_ fraction: Double) {
+        guard trimExportFraction != nil else { return }
+        let clamped = min(max(fraction, 0), 1)
+        if let current = trimExportFraction, abs(current - clamped) < 0.01, clamped < 0.99 { return }
+        trimExportFraction = clamped
     }
 
     private func registerTrimmedClip(
