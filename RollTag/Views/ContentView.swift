@@ -116,6 +116,32 @@ struct ContentView: View {
         .sheet(item: $model.missingLocalModelPrompt) { prompt in
             MissingLocalModelSheet(model: model, prompt: prompt)
         }
+        .sheet(item: $model.clipPlan) { plan in
+            ClipTaggingPlanSheet(model: model, plan: plan)
+        }
+        .sheet(item: $model.clipSummary) { summary in
+            ClipTaggingSummarySheet(model: model, summary: summary)
+        }
+        .confirmationDialog(
+            String(localized: "clip.undo.title"),
+            isPresented: Binding(
+                get: { model.pendingBatchUndo != nil },
+                set: { if !$0 { model.pendingBatchUndo = nil } }
+            ),
+            presenting: model.pendingBatchUndo
+        ) { batch in
+            Button(String(localized: "clip.undo.confirm"), role: .destructive) {
+                model.undoAIBatch(batch)
+            }
+            Button(String(localized: "clip.cancel"), role: .cancel) {}
+        } message: { batch in
+            Text(String(
+                format: String(localized: "clip.undo.message"), locale: .current,
+                LocalAIScheme.title(forModel: batch.model),
+                batch.createdAt.formatted(date: .abbreviated, time: .shortened),
+                batch.itemCount
+            ))
+        }
         .sheet(item: $model.folderTimeOffsetPrompt) { prompt in
             FolderTimeOffsetSheet(model: model, prompt: prompt)
         }
@@ -427,24 +453,51 @@ private struct MissingLocalModelSheet: View {
     @Bindable var model: AppModel
     let prompt: MissingLocalModelPrompt
 
+    /// The disk can be connected or unplugged while the sheet is open, so these follow the live state.
+    private var missingDisk: String? { model.localAIModels.location.missingDisk }
+    private var isInstalled: Bool { model.localAIModels.isInstalled(prompt.scheme) }
+
+    private var title: String {
+        if let missingDisk {
+            return String(format: String(localized: "ai.missingModel.disk.title"), locale: .current, missingDisk)
+        }
+        return String(
+            format: String(localized: isInstalled ? "ai.missingModel.ready.title" : "ai.missingModel.title"),
+            prompt.scheme.title
+        )
+    }
+
+    private var message: String {
+        if let missingDisk {
+            return String(
+                format: String(localized: "ai.missingModel.disk.message"), locale: .current, prompt.scheme.title, missingDisk
+            )
+        }
+        if isInstalled { return String(localized: "ai.missingModel.ready.message") }
+        return String(
+            format: String(localized: "ai.missingModel.message"),
+            prompt.scheme.title,
+            LocalAIStore.modelSizeString(for: prompt.scheme)
+        )
+    }
+
+    private var icon: String {
+        if missingDisk != nil { return "externaldrive.badge.xmark" }
+        return isInstalled ? "checkmark.circle.fill" : "arrow.down.circle.fill"
+    }
+
     var body: some View {
         VStack(spacing: 20) {
             HStack(alignment: .top, spacing: 16) {
-                Image(systemName: "arrow.down.circle.fill")
+                Image(systemName: icon)
                     .font(.system(size: 38))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(missingDisk != nil ? Color.orange : Color.accentColor)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(String(format: String(localized: "ai.missingModel.title"), prompt.scheme.title))
+                    Text(title)
                         .font(.headline)
 
-                    Text(
-                        String(
-                            format: String(localized: "ai.missingModel.message"),
-                            prompt.scheme.title,
-                            LocalAIStore.modelSizeString(for: prompt.scheme)
-                        )
-                    )
+                    Text(message)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -475,17 +528,32 @@ private struct MissingLocalModelSheet: View {
                 )
             } else {
                 VStack(spacing: 10) {
-                    Button {
-                        model.downloadAndTagWithMissingModel()
-                    } label: {
-                        HStack {
-                            Image(systemName: "arrow.down.circle")
-                            Text(String(format: String(localized: "ai.missingModel.downloadAndTag"), LocalAIStore.modelSizeString(for: prompt.scheme)))
+                    if missingDisk != nil || isInstalled {
+                        Button {
+                            model.retryMissingModelPrompt()
+                        } label: {
+                            HStack {
+                                Image(systemName: "sparkles")
+                                Text(String(localized: "ai.missingModel.tagNow"))
+                            }
+                            .frame(maxWidth: .infinity)
                         }
-                        .frame(maxWidth: .infinity)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .disabled(missingDisk != nil)
+                    } else {
+                        Button {
+                            model.downloadAndTagWithMissingModel()
+                        } label: {
+                            HStack {
+                                Image(systemName: "arrow.down.circle")
+                                Text(String(format: String(localized: "ai.missingModel.downloadAndTag"), LocalAIStore.modelSizeString(for: prompt.scheme)))
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
 
                     Button {
                         model.useAppleVisionForMissingModel()

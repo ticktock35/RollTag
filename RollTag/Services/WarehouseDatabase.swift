@@ -44,6 +44,17 @@ final class WarehouseDatabase {
         return db == nil
     }
 
+    /// The file this has open is no longer the one at its path: the folder was moved, deleted or replaced. SQLite itself
+    /// would go on writing to it wherever it is now.
+    var hasMoved: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let db else { return false }
+        var moved: Int32 = 0
+        // macOS answers SQLITE_IOERR_VNODE instead once the file is deleted.
+        return sqlite3_file_control(db, "main", SQLITE_FCNTL_HAS_MOVED, &moved) != SQLITE_OK || moved != 0
+    }
+
     /// Folds the WAL back into warehouse.sqlite and closes the file, so the volume can be ejected.
     /// Later calls throw `WarehouseDBError.closed`.
     func close() {
@@ -69,6 +80,7 @@ final class WarehouseDatabase {
         """
         let rows = try query(sql)
         let tags = try allTags()
+        let descriptions = try descriptions()
         return rows.map { row in
             let id = UUID(uuidString: row["id"] ?? "") ?? UUID()
             let capture = decodeCapture(row["metadata_json"]).sanitized()
@@ -97,18 +109,21 @@ final class WarehouseDatabase {
                 latitude: capture.latitude,
                 longitude: capture.longitude,
                 altitude: capture.altitude,
-                gpsSource: capture.gpsSource
+                gpsSource: capture.gpsSource,
+                aiDescription: descriptions[id]
             )
         }
     }
 
     /// One transaction: a process killed half way leaves the previous state, not a half-written batch.
+    /// The records are as old as the scan is long, so of a known item only what a scan finds out is written: its tags,
+    /// notes, place and time may have been changed since.
     func apply(outcome: ReconcileOutcome) throws {
         try inTransaction {
             let existing = try Set(allFootage().map(\.id))
             for record in outcome.records {
                 if existing.contains(record.id) {
-                    try update(record)
+                    try updateFile(record)
                 } else {
                     try insert(record)
                 }
@@ -179,6 +194,29 @@ final class WarehouseDatabase {
             ]
         )
         try replaceTags(footageID: snapshot.id, tags: snapshot.tags)
+    }
+
+    /// Only what the file on disk says. Different contents make the picture hash void.
+    func updateFile(_ snapshot: FootageSnapshot) throws {
+        try execute(
+            """
+            UPDATE footage SET
+                relative_path = ?, filename = ?, size = ?, mtime = ?, content_hash = ?, status = ?,
+                phash = CASE WHEN ? THEN NULL ELSE phash END, updated_at = ?
+            WHERE id = ?;
+            """,
+            params: [
+                snapshot.relativePath,
+                snapshot.filename,
+                snapshot.size,
+                snapshot.mtime,
+                snapshot.contentHash as Any,
+                snapshot.status.rawValue,
+                snapshot.needsReanalysis ? 1 : 0,
+                Date().timeIntervalSince1970,
+                snapshot.id.uuidString
+            ]
+        )
     }
 
     func updateNotes(id: UUID, notes: String) throws {
@@ -406,7 +444,227 @@ final class WarehouseDatabase {
             FOREIGN KEY (group_id) REFERENCES duplicate_groups(id) ON DELETE CASCADE
         );
         """)
+        // Tables of their own, so a version of RollTag that does not know them opens the database as before.
+        try execute("""
+        CREATE TABLE IF NOT EXISTS ai_descriptions (
+            footage_id TEXT PRIMARY KEY,
+            caption_zh TEXT NOT NULL,
+            caption_en TEXT NOT NULL,
+            model TEXT NOT NULL,
+            prompt_version INTEGER NOT NULL,
+            created_at REAL NOT NULL,
+            batch_id TEXT NOT NULL,
+            FOREIGN KEY (footage_id) REFERENCES footage(id) ON DELETE CASCADE
+        );
+        """)
+        try execute("""
+        CREATE TABLE IF NOT EXISTS ai_batches (
+            id TEXT PRIMARY KEY,
+            model TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            undone_at REAL
+        );
+        """)
+        // One row per item of a batch, with the description it had before (NULL: none).
+        try execute("""
+        CREATE TABLE IF NOT EXISTS ai_batch_items (
+            batch_id TEXT NOT NULL,
+            footage_id TEXT NOT NULL,
+            caption_zh TEXT,
+            caption_en TEXT,
+            model TEXT,
+            prompt_version INTEGER,
+            created_at REAL,
+            previous_batch_id TEXT,
+            PRIMARY KEY (batch_id, footage_id),
+            FOREIGN KEY (batch_id) REFERENCES ai_batches(id) ON DELETE CASCADE,
+            FOREIGN KEY (footage_id) REFERENCES footage(id) ON DELETE CASCADE
+        );
+        """)
+        try execute("""
+        CREATE TABLE IF NOT EXISTS ai_batch_tags (
+            batch_id TEXT NOT NULL,
+            footage_id TEXT NOT NULL,
+            change TEXT NOT NULL,
+            category TEXT NOT NULL,
+            value TEXT NOT NULL,
+            source TEXT NOT NULL,
+            PRIMARY KEY (batch_id, footage_id, change, category, value, source),
+            FOREIGN KEY (batch_id) REFERENCES ai_batches(id) ON DELETE CASCADE,
+            FOREIGN KEY (footage_id) REFERENCES footage(id) ON DELETE CASCADE
+        );
+        """)
         try execute("INSERT OR IGNORE INTO schema_info (key, value) VALUES ('version', '1');")
+    }
+
+    // MARK: - AI batches
+
+    /// Puts the result for one item in place of its earlier AI tags, all of it or nothing, and notes what changed.
+    /// Tags of the user's stay whatever the result says. `stale` are path tags that no longer hold. A result without a
+    /// description takes the old one away: it told about the tags that are now replaced.
+    func applyAIResult(
+        _ tags: [TagAssignment],
+        removing stale: [TagAssignment] = [],
+        description: AIDescription? = nil,
+        to id: UUID,
+        batch: AIBatch
+    ) throws {
+        try inTransaction {
+            let item = id.uuidString
+            guard try !query("SELECT id FROM footage WHERE id = ?;", params: [item]).isEmpty else {
+                throw WarehouseDBError.itemGone
+            }
+            let before = try storedTags(for: id)
+            try execute("DELETE FROM tags WHERE footage_id = ? AND source = 'ai';", params: [item])
+            for tag in stale where tag.source != "user" {
+                try execute(
+                    "DELETE FROM tags WHERE footage_id = ? AND category = ? AND value = ? AND source = ?;",
+                    params: [item, tag.category, tag.value, tag.source]
+                )
+            }
+            var present = try Set(storedTags(for: id).map(\.identityKey))
+            for tag in TagAssignment.uniqued(tags) where present.insert(tag.identityKey).inserted {
+                try insertTag(tag, for: id)
+            }
+            let after = try storedTags(for: id)
+
+            try execute(
+                "INSERT OR IGNORE INTO ai_batches (id, model, created_at) VALUES (?, ?, ?);",
+                params: [batch.id.uuidString, batch.model, batch.createdAt]
+            )
+            try execute(
+                """
+                INSERT INTO ai_batch_items
+                    (batch_id, footage_id, caption_zh, caption_en, model, prompt_version, created_at, previous_batch_id)
+                SELECT ?, footage.id, caption_zh, caption_en, model, prompt_version, d.created_at, d.batch_id
+                FROM footage LEFT JOIN ai_descriptions d ON d.footage_id = footage.id WHERE footage.id = ?;
+                """,
+                params: [batch.id.uuidString, item]
+            )
+            for (change, changed) in [("removed", before.subtracting(after)), ("added", after.subtracting(before))] {
+                for tag in changed {
+                    try execute(
+                        """
+                        INSERT INTO ai_batch_tags (batch_id, footage_id, change, category, value, source)
+                        VALUES (?, ?, ?, ?, ?, ?);
+                        """,
+                        params: [batch.id.uuidString, item, change, tag.category, tag.value, tag.source]
+                    )
+                }
+            }
+            if let description {
+                try execute(
+                    """
+                    INSERT OR REPLACE INTO ai_descriptions
+                        (footage_id, caption_zh, caption_en, model, prompt_version, created_at, batch_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    params: [
+                        item, description.zh, description.en, description.model, description.promptVersion,
+                        description.createdAt, batch.id.uuidString,
+                    ]
+                )
+            } else {
+                try execute("DELETE FROM ai_descriptions WHERE footage_id = ?;", params: [item])
+            }
+        }
+    }
+
+    /// The newest batch that has not been undone.
+    func latestAIBatch() throws -> AIBatch? {
+        let rows = try query("""
+        SELECT id, model, created_at,
+               (SELECT COUNT(*) FROM ai_batch_items WHERE batch_id = ai_batches.id) AS items
+        FROM ai_batches WHERE undone_at IS NULL ORDER BY created_at DESC LIMIT 1;
+        """)
+        guard let row = rows.first, let id = row["id"].flatMap(UUID.init(uuidString:)) else { return nil }
+        return AIBatch(
+            id: id, model: row["model"] ?? "",
+            createdAt: Date(timeIntervalSince1970: row["created_at"].flatMap(Double.init) ?? 0),
+            itemCount: row["items"].flatMap(Int.init) ?? 0
+        )
+    }
+
+    /// Puts tags and descriptions back to what they were before the batch, except where the user has changed
+    /// something by hand since. All of it or nothing. Returns how many items it was.
+    @discardableResult
+    func undoAIBatch(_ batchID: UUID) throws -> Int {
+        let batch = batchID.uuidString
+        var count = 0
+        try inTransaction {
+            guard try !query("SELECT id FROM ai_batches WHERE id = ? AND undone_at IS NULL;", params: [batch]).isEmpty
+            else { return }
+            // Only the row the batch wrote: the same tag added by hand since has another source and stays.
+            try execute(
+                """
+                DELETE FROM tags WHERE EXISTS (
+                    SELECT 1 FROM ai_batch_tags c WHERE c.batch_id = ? AND c.change = 'added'
+                    AND c.footage_id = tags.footage_id AND c.category = tags.category
+                    AND c.value = tags.value AND c.source = tags.source
+                );
+                """,
+                params: [batch]
+            )
+            try execute(
+                """
+                INSERT INTO tags (footage_id, category, value, source)
+                SELECT footage_id, category, value, source FROM ai_batch_tags c
+                WHERE batch_id = ? AND change = 'removed' AND NOT EXISTS (
+                    SELECT 1 FROM tags t WHERE t.footage_id = c.footage_id AND t.category = c.category
+                    AND t.value = c.value
+                );
+                """,
+                params: [batch]
+            )
+            try execute("DELETE FROM ai_descriptions WHERE batch_id = ?;", params: [batch])
+            try execute(
+                """
+                INSERT OR IGNORE INTO ai_descriptions
+                    (footage_id, caption_zh, caption_en, model, prompt_version, created_at, batch_id)
+                SELECT footage_id, caption_zh, caption_en, model, prompt_version, created_at, previous_batch_id
+                FROM ai_batch_items WHERE batch_id = ? AND caption_zh IS NOT NULL;
+                """,
+                params: [batch]
+            )
+            try execute("UPDATE ai_batches SET undone_at = ? WHERE id = ?;", params: [Date(), batch])
+            count = try query("SELECT footage_id FROM ai_batch_items WHERE batch_id = ?;", params: [batch]).count
+        }
+        return count
+    }
+
+    func aiState(of id: UUID) throws -> (tags: [TagAssignment], description: AIDescription?) {
+        (try tags(for: id), try descriptions(where: "WHERE footage_id = ?", params: [id.uuidString])[id])
+    }
+
+    private func descriptions(where condition: String = "", params: [Any] = []) throws -> [UUID: AIDescription] {
+        let rows = try query(
+            "SELECT footage_id, caption_zh, caption_en, model, prompt_version, created_at FROM ai_descriptions \(condition);",
+            params: params
+        )
+        var result: [UUID: AIDescription] = [:]
+        for row in rows {
+            guard let id = row["footage_id"].flatMap(UUID.init(uuidString:)) else { continue }
+            result[id] = AIDescription(
+                zh: row["caption_zh"] ?? "", en: row["caption_en"] ?? "", model: row["model"] ?? "",
+                promptVersion: row["prompt_version"].flatMap(Int.init) ?? 0,
+                createdAt: Date(timeIntervalSince1970: row["created_at"].flatMap(Double.init) ?? 0)
+            )
+        }
+        return result
+    }
+
+    /// Every stored row, also when one tag is there from two sources.
+    private func storedTags(for id: UUID) throws -> Set<TagAssignment> {
+        Set(try query("SELECT category, value, source FROM tags WHERE footage_id = ?;", params: [id.uuidString]).map {
+            TagAssignment(category: $0["category"] ?? "", value: $0["value"] ?? "", source: $0["source"] ?? "user")
+        })
+    }
+
+    private func insertTag(_ tag: TagAssignment, for id: UUID) throws {
+        try execute(
+            "INSERT INTO tags (footage_id, category, value, source) VALUES (?, ?, ?, ?);",
+            params: [id.uuidString, tag.category, tag.value, tag.source]
+        )
     }
 
     private func allTags() throws -> [UUID: [TagAssignment]] {
@@ -507,7 +765,11 @@ final class WarehouseDatabase {
         }
     }
 
+    /// Holds the lock throughout: another thread's statements would end up in this transaction, and its own fail.
     private func inTransaction(_ body: () throws -> Void) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !hasMoved else { throw WarehouseDBError.missing(rootURL.path) }
         try execute("BEGIN IMMEDIATE;")
         do {
             try body()
@@ -597,16 +859,28 @@ final class WarehouseDatabase {
     }
 }
 
+/// One run of AI tagging, the unit that can be undone. Spans warehouses under the same id.
+struct AIBatch: Equatable, Sendable {
+    var id = UUID()
+    var model: String
+    var createdAt = Date()
+    var itemCount = 0
+}
+
 enum WarehouseDBError: Error, LocalizedError {
     case openFailed(String)
     case prepareFailed(String)
     case executeFailed(String)
     case closed
+    case itemGone
+    case missing(String)
 
     var errorDescription: String? {
         switch self {
         case .closed: return String(localized: "warehouse.db.closed")
-
+        case .itemGone: return String(localized: "warehouse.db.itemGone")
+        case .missing(let path):
+            return String(format: String(localized: "warehouse.db.missing"), locale: .current, path)
         case .openFailed(let message): return message
         case .prepareFailed(let message): return message
         case .executeFailed(let message): return message

@@ -25,6 +25,8 @@ final class PlaceNameLookup {
     }
 
     private func reverse(latitude: Double, longitude: Double) async -> String? {
+        // A test must never send Apple the coordinates of a real photo.
+        guard !AppEnvironment.isRunningTests else { return nil }
         if geocoder.isGeocoding {
             geocoder.cancelGeocode()
         }

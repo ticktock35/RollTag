@@ -65,24 +65,19 @@ final class AITaggingTests: XCTestCase {
     func testLocalAIToggleIsFirstPriorityThenCloud() {
         var ai = AIPreference.empty
         XCTAssertTrue(ai.localAIEnabled)
-        XCTAssertEqual(ai.localAIScheme, .appleVision)
+        XCTAssertEqual(ai.localAIScheme, .qwen4B)
         ai = withKeys(ai, gemini: "g", openai: "o")
+        XCTAssertEqual(ai.taggingRoutes().map(\.provider), [.qwen4B, .gemini, .openai])
+        XCTAssertEqual(ai.taggingRoute()?.model, "qwen3-vl-4b-4bit")
+        ai.localAIScheme = .appleVision
         XCTAssertEqual(ai.taggingRoutes().map(\.provider), [.appleVision, .gemini, .openai])
         XCTAssertEqual(ai.taggingRoute()?.model, "apple_vision")
         XCTAssertTrue(AIProvider.appleVision.supportsFrameTagging)
         XCTAssertFalse(AIProvider.appleVision.needsAPIKey)
 
-        ai.localAIScheme = .florence2Base
-        XCTAssertEqual(ai.taggingRoutes().map(\.provider), [.florence2Base, .gemini, .openai])
-        XCTAssertEqual(ai.taggingRoute()?.model, "florence2_base")
-        XCTAssertTrue(AIProvider.florence2Base.supportsFrameTagging)
-        XCTAssertFalse(AIProvider.florence2Base.needsAPIKey)
-
-        ai.localAIScheme = .ramPlus
-        XCTAssertEqual(ai.taggingRoutes().map(\.provider), [.ramPlus, .gemini, .openai])
-        XCTAssertEqual(ai.taggingRoute()?.model, "ram_plus")
-        XCTAssertTrue(AIProvider.ramPlus.supportsFrameTagging)
-        XCTAssertFalse(AIProvider.ramPlus.needsAPIKey)
+        ai.localAIScheme = .qwen2B
+        XCTAssertEqual(ai.taggingRoutes().map(\.provider), [.qwen2B, .gemini, .openai])
+        XCTAssertEqual(ai.taggingRoute()?.model, "qwen3-vl-2b-4bit")
 
         ai.localAIEnabled = false
         XCTAssertEqual(ai.taggingRoutes().map(\.provider), [.gemini, .openai])
@@ -99,7 +94,7 @@ final class AITaggingTests: XCTestCase {
         let ai = try JSONDecoder().decode(AIPreference.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertTrue(ai.localAIEnabled)
         XCTAssertNil(ai.selectedProvider)
-        XCTAssertEqual(ai.taggingRoutes().map(\.provider), [.appleVision, .gemini])
+        XCTAssertEqual(ai.taggingRoutes().map(\.provider), [.qwen4B, .gemini])
     }
 
     func testContextSendsKnownFileFactsAndOmitsMissingGPS() {

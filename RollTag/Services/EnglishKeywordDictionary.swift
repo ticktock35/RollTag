@@ -15,16 +15,19 @@ enum EnglishKeywordDictionary {
             guard !formatted.isEmpty, seen.insert(formatted).inserted else { return }
             result.append(formatted)
         }
-        for key in lookupKeys(trimmed) {
-            if let english = tables.index[key] {
-                append(english)
-                return result
-            }
+        if let english = exactEnglishName(for: trimmed) {
+            append(english)
+            return result
         }
         for match in containedMatches(in: trimmed) {
             append(match)
         }
         return result
+    }
+
+    /// The entry for the whole word, without looking at the words it is made of.
+    static func exactEnglishName(for raw: String) -> String? {
+        lookupKeys(raw).lazy.compactMap { tables.index[$0] }.first.map(StockKeywordExpander.stockKeyword)
     }
 
     static var loadedEntryCount: Int { tables.index.count }

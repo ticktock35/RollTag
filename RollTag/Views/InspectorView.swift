@@ -50,6 +50,9 @@ struct InspectorView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+                if model.selectedFootage.count == 1, let description = model.selectedFootage.first?.aiDescription {
+                    aiDescription(description)
+                }
                 TagPickerView(model: model)
                 if model.selectedFootage.count == 1, let footage = model.selectedFootage.first {
                     notes(footage)
@@ -197,6 +200,26 @@ struct InspectorView: View {
             .buttonStyle(.bordered)
         }
         .padding(.top, 4)
+    }
+
+    private func aiDescription(_ description: AIDescription) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(String(localized: "inspector.aiDescription"))
+                    .font(fonts.headline)
+                Text(String(
+                    format: String(localized: "inspector.aiDescription.source"), locale: .current,
+                    LocalAIScheme.title(forModel: description.model)
+                ))
+                .font(fonts.caption)
+                .foregroundStyle(.secondary)
+            }
+            Text(description.text(locale: model.localeID))
+                .font(fonts.body)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func notes(_ footage: Footage) -> some View {

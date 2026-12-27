@@ -37,9 +37,13 @@ private struct RetouchReviewFile: Codable {
 }
 
 enum RetouchIndex {
-    static func resolve(warehouses: [WarehouseRuntime], scopes: Set<FolderRef>) -> [RetouchCandidate] {
+    static func resolve(
+        warehouses: [WarehouseRuntime],
+        scopes: Set<FolderRef>,
+        isCancelled: () -> Bool = { false }
+    ) -> [RetouchCandidate] {
         warehouses.flatMap { warehouse -> [RetouchCandidate] in
-            guard warehouse.isOnline else { return [] }
+            guard warehouse.isOnline, !isCancelled() else { return [] }
             let members = warehouse.footage.filter { $0.status == .available }
             // 跟行程推測同一套規則：前後三十分鐘有別台拍到 GPS 的，就不是修圖（相機原檔常跟手機的海撞指紋）。
             let context = ItineraryGuessContext(
@@ -49,6 +53,7 @@ enum RetouchIndex {
             )
             let gpx = warehouse.gpx
             return members.compactMap { edited -> RetouchCandidate? in
+                if isCancelled() { return nil }
                 // 落在套用的 GPX 時段裡的，地圖照 GPX 放（GPX 優先），這裡也不列，兩邊才一致。
                 // 一個倉庫可能有好幾條 GPX、各套在不同資料夾，所以逐檔看它資料夾套的那一條，不塞單一 fallbackGPX。
                 if let filename = GPXMatcher.assignedTrack(directoryPath: edited.directoryPath, assignments: gpx.assignments),

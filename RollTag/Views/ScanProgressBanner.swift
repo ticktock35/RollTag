@@ -38,7 +38,11 @@ struct ScanProgressBanner: View {
             }
 
             if progress.phase == .tagging {
-                if let provider = AIProvider(rawValue: progress.currentProviderID) {
+                if let provider = AIProvider(rawValue: progress.currentProviderID), provider.isLocal {
+                    Text(String(format: String(localized: "ai.runningLocally"), locale: .current, progress.currentProvider))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else if let provider = AIProvider(rawValue: progress.currentProviderID) {
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         Text(String(localized: "ai.sending.prefix"))
                         ProviderUsageLink(provider: provider)
@@ -64,13 +68,28 @@ struct ScanProgressBanner: View {
                 .progressViewStyle(.linear)
 
             if model.showsAIStopButton {
-                Button(String(localized: "ai.stop")) {
-                    model.stopAITagging()
+                HStack {
+                    if let run = model.clipRun {
+                        Text(timeLeft(run))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(String(localized: run.isPaused ? "clip.resume" : "clip.pause")) {
+                            model.toggleClipPause()
+                        }
+                        .disabled(!model.canStopAITagging)
+                        .help(String(localized: "clip.pause.help"))
+                        .accessibilityIdentifier("clip.pause")
+                    } else {
+                        Spacer()
+                    }
+                    Button(String(localized: "ai.stop")) {
+                        model.stopAITagging()
+                    }
+                    .disabled(!model.canStopAITagging)
+                    .help(String(localized: "ai.stop.help"))
+                    .accessibilityIdentifier("ai.stop")
                 }
-                .disabled(!model.canStopAITagging)
-                .help(String(localized: "ai.stop.help"))
-                .accessibilityIdentifier("ai.stop")
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .padding(14)
@@ -83,6 +102,12 @@ struct ScanProgressBanner: View {
         .padding(16)
         .accessibilityElement(children: model.showsAIStopButton ? .contain : .combine)
         .accessibilityLabel(accessibilityText)
+    }
+
+    private func timeLeft(_ run: ClipTaggingRun) -> String {
+        if run.isPaused { return String(localized: "clip.paused") }
+        guard let seconds = run.secondsLeft else { return String(localized: "clip.timeLeft.measuring") }
+        return String(format: String(localized: "clip.timeLeft"), locale: .current, ClipTaggingCopy.duration(seconds))
     }
 
     private var phaseTitle: String {

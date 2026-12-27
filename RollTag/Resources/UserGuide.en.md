@@ -120,17 +120,36 @@ The search field at the top of the right pane only looks in **online, readable**
 
 ## AI tagging {#ai}
 
-**AI tags can be wrong** (place, mood, and keywords). People-count comes from on-device Vision; still review it. Import never runs AI by itself.
+**AI descriptions and tags can be wrong**, so review them. Click a tag to remove it. Import never runs AI by itself.
 
-1. Settings → AI (⌘,) — **Local AI** is the switch at the top (on by default, tried first). **Advantage: private** — frames stay on this Mac and are not sent to Google or OpenAI. Choose between Apple Vision (native, 0 disk space), MS Florence-2 Base (~370 MB), or RAM++ (~2.8 GB). Florence-2 and RAM++ can be downloaded or deleted in Settings, or downloaded directly on first tag via the confirmation prompt (with options to download, switch to Apple Vision, or use cloud fallback). Optionally paste a Gemini or OpenAI key as fallback. Keys live only in `~/rolltag/config.json` on this Mac. Do not share that file.
+1. Settings → AI (⌘,) — **Local AI** is the switch at the top (on by default). **Frames stay on this Mac and are not uploaded.** There are three choices: **Qwen3-VL 4B** (default, about 3.11 GB, steadier but slower), **Qwen3-VL 2B** (about 1.79 GB, faster, wrong more often) and **Apple Vision** (built in, nothing to download, only lists what it detects and writes no description). Qwen3-VL has to be downloaded first; an interrupted download can be resumed, and RollTag asks if you tag before it is there. You can also enter a Gemini or OpenAI key: it is only used when Local AI is off or Apple Vision fails. Keys live only in `~/rolltag/config.json` on this Mac. Do not share that file.
 2. Select a **video or photo** (already tagged clips can be sent again). Audio, tiny, or unreadable files are skipped.
-3. Click **AI Tag** on the right or press **⌥⌘T**. Then **Done** / Return to keep, or **Cancel** / Esc to drop this pass.
+3. Click **AI Tag** on the right or press **⌥⌘T**. With Qwen3-VL, RollTag first shows how many items there are and about how long it takes; press **Start**. With Apple Vision or the cloud, press **Done** / Return afterwards to keep the tags, or **Cancel** / Esc to drop them.
 
 Running AI again replaces the previous AI tags and keeps hand tags. Files with GPS get a place name written as tags first.
 
+Tagging with Qwen3-VL:
+
+- Each photo or video gets a one-sentence description, in Traditional Chinese and in English, and a few tags in Traditional Chinese. The description is in the panel on the right, marked **AI-generated**, and search finds words in it
+- Common tags also get an English keyword from the built-in dictionary; the others stay in Chinese only.
+- To do a whole folder, right-click a warehouse or folder in the sidebar and choose **Tag with On-Device AI…**
+- While it runs you see the time left and can **Pause** or **Stop**. Run it again later and it skips what is done and continues with the rest. Turn on **Tag again** to redo finished items. Items tagged again with Apple Vision or the cloud since then count as not done
+- If the warehouse folder is moved or deleted meanwhile, tagging stops. Put the folder back and run it again to continue
+- Not happy? Press **Undo This Batch**, or later use the menu **Tag → Undo Last AI Tagging Batch…**. Tags you changed by hand since then are kept
+- An item the model cannot describe is marked as failed. It gets no made-up tags and is not sent to the cloud
+- Florence-2 and RAM++ from earlier versions are no longer used. If their files are still there, Settings → AI lists their size and lets you delete them
+
+Models can live on an external SSD:
+
+- In Settings → AI, press **Choose…** under **Model location**. If you pick a whole disk, RollTag uses a `RollTagModels` folder on it. **Restore Default** goes back to `~/rolltag/models`
+- If models are already downloaded, RollTag asks whether to **Move** them or **Only Change Location**. Moving copies and checks them before removing the old ones, and takes unfinished downloads along; if it fails or you cancel, the models and the setting stay as they were
+- Files in that folder that RollTag didn't download are never moved or deleted, even inside a model's own folder. After moving or deleting a model, RollTag tells you where they still are
+- You can't choose a folder inside a warehouse, or one that contains a warehouse. The location also can't change during a download, a move or AI tagging
+- If the disk isn't connected, RollTag names the disk to connect. There is no need to download again, and you can still tag with Apple Vision meanwhile
+
 ## Batch tagging {#batch}
 
-Right-click sidebar **Untagged** or the grid → **AI Batch Tag**. Clips are sent one by one and **kept immediately** — no confirm step — so check them afterwards.
+Right-click sidebar **Untagged** or the grid → **AI Batch Tag**. Clips are done one by one and **kept immediately** — no confirm step for each — so check them afterwards.
 
 - Sidebar Untagged batch: only files that **still have no tags**.
 - To replace bad AI tags, select those clips in the grid and batch again.
@@ -168,3 +187,26 @@ Right-click an itinerary in the sidebar to **Rename** or **Delete Itinerary…**
 Itineraries are saved in the warehouse. When the warehouse is offline (the drive is unplugged or ejected), its itineraries are dimmed like the warehouse, and the tooltip says the warehouse is offline. You can't open, rename, or delete them then; clicking one tells you which drive isn't connected. If the drive goes away while you are looking at one, the sidebar goes back to All. Plug it back in and they work again.
 
 Pick a clip in the list and the map brings it into view: it stays put if the pin is already shown, zooms in if the pin is inside a count, and pans over if it is off screen. Clicking a pin on the map does not move the map. Double-click a photo or video pin and the media list below scrolls to it and selects it, so arrow keys, Space and P continue from there; if the search or a filter hides it, you get a note instead. Coordinates are stored in the warehouse only. Original files are not changed.
+
+## Let Claude look things up (MCP) {#mcp}
+
+Claude Desktop, Claude Code and other apps that speak MCP can look up your RollTag tags, search photos and videos, see thumbnails, and list duplicates and possible retouches. Read only: they cannot tag, move or delete anything. Off by default.
+
+To connect:
+
+1. Open Settings → AI Access (MCP) and turn on "Allow AI apps to read RollTag"
+2. Under "Warehouses AI apps may read", turn on each warehouse you want to share
+3. Claude Desktop: press Copy, paste into `~/Library/Application Support/Claude/claude_desktop_config.json` (if it already has mcpServers, add only the rolltag entry), then quit and reopen Claude Desktop
+4. Claude Code: press Copy, run that line in Terminal, then start a new session
+5. Ask, for example "Which videos with snow did I shoot in Hokkaido in October?" or "Which photos are duplicated?"
+
+Good to know:
+
+- RollTag has to be open while you ask. If it isn't, Claude says it can't connect; open RollTag and ask again, no need to restart Claude
+- File names, folders, tags, notes, capture times and thumbnails that Claude reads are sent to its AI service. Original files are never provided
+- Warehouses that are not shared, unplugged or ejected are invisible. Turning a switch off applies right away
+- If a shared warehouse contains the folder of one that is not shared, that folder's files are withheld too. The same goes for a folder you removed from RollTag that still has its `.rolltag` inside
+- If a query takes too long, Claude says RollTag didn't finish in time; ask it to narrow the search (one folder, a date range)
+- GPS coordinates are withheld unless you turn on "Provide GPS locations". While it is off, tags that may contain a place name looked up from GPS are withheld too, including all free-text AI keywords (AI tags from the built-in categories are still shared); place names you typed, or that are in file names and notes, are still visible. Descriptions written by Local AI are shared too: the model only sees the picture, not the location, but it may repeat words from a sign
+- Only thumbnails RollTag has already made are provided; a file that has never appeared in the grid may not have one yet
+- If you move RollTag.app, copy the setup from Settings again

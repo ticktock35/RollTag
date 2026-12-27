@@ -2,12 +2,17 @@ import Foundation
 
 struct PreferenceStore {
     let configURL: URL
+    let homeDirectory: URL
     private let fileManager: FileManager
 
     init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser, fileManager: FileManager = .default) {
         self.fileManager = fileManager
+        self.homeDirectory = homeDirectory
         self.configURL = homeDirectory.appendingPathComponent("rolltag/config.json")
     }
+
+    /// `~/rolltag`, where the default models folder lives.
+    var modelsHome: URL { configURL.deletingLastPathComponent() }
 
     func load() throws -> PreferenceFile {
         guard fileManager.fileExists(atPath: configURL.path) else {

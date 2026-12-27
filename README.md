@@ -194,11 +194,11 @@ open RollTag.xcodeproj
 
 ### AI 智慧打標
 
-**AI 提供之標籤偶有誤差**（地點細節、情緒氛圍或關鍵字皆可能未盡精確；畫面人數會優先經由本機 Apple Vision 檢驗，仍建議稍作抽查）。不合適的標籤點擊即可移除。匯入素材時**絕不會**自動執行 AI 打標。
+**AI 產生的描述和標籤可能有錯**，請抽查。不合適的標籤點擊即可移除。匯入素材時**絕不會**自動執行 AI 打標。
 
 請先至「設定 → AI」（⌘,）選取運作模式：
 
-- **本機 AI（預設啟用、優先執行）：** 不需輸入 API 金鑰。**畫面完全保留在您的 Mac 本機運算**，絕不上傳 Google 或 OpenAI。提供三款本機引擎選用：Apple Vision（系統原生、免下載、零硬碟佔用）、MS Florence-2 Base（密集場景描述，約 370 MB）與 RAM++（開放式標籤庫，約 2.8 GB）。後兩者支援在設定頁面隨選下載／刪除，或於首次打標時顯示確認提示框（可選擇立即下載並打標、改用 Apple Vision 或切換為雲端備援）。未安裝或執行失敗時，才會自動改用已設定的 Gemini／OpenAI 備援。
+- **本機 AI（預設啟用）：** 不需輸入 API 金鑰，**畫面留在您的 Mac**，不上傳。三種可選：**Qwen3-VL 4B**（預設，約 3.11 GB，寫描述與標籤，結果較穩定、較慢）、**Qwen3-VL 2B**（約 1.79 GB，比較快、較常猜錯）、**Apple Vision**（系統內建、免下載，只列出偵測到的東西）。Qwen3-VL 可對整個資料夾執行、暫停、接著做，也可以整批復原；看不懂的項目記為失敗，不會送去雲端。本機 AI 關掉或 Apple Vision 失敗時，才會用已設定的 Gemini／OpenAI。
 - **Gemini：** 使用 Google 帳號前往 [Google AI Studio API keys](https://aistudio.google.com/api-keys) 免費申請金鑰並貼入設定中。
 - **OpenAI：** 前往 [OpenAI API keys](https://platform.openai.com/api-keys) 建立 Secret Key 並貼入設定中（需預先充值帳戶額度）。
 
@@ -221,7 +221,7 @@ open RollTag.xcodeproj
 ### 資料儲存路徑
 
 - 應用程式全域設定（倉庫清單、API 金鑰、快速鍵等）：`~/rolltag/config.json`
-- 本機端 AI 模型權重檔案：`~/rolltag/models/florence2/`、`~/rolltag/models/ram_plus/`
+- 本機端 AI 模型檔案：`~/rolltag/models/`（可在設定改到外接 SSD）
 - GPS 離線反查地名快取：`~/rolltag/geocode-cache.json`
 - 各倉庫之標籤索引與縮圖快取：`<倉庫>/.rolltag/`  
   包含匯入之 GPX 航跡複本、各目錄時鐘偏移值與軌跡關聯均存放於此，**資料跟著硬碟走**。
@@ -290,7 +290,7 @@ That copies the app into Applications and opens it. Finder lists it there. On ma
 1. Drop a footage folder or drive on the window, or press **⌘O**. Removing a warehouse only unregisters it; files on disk stay. Unplugged drives go offline until you plug them back in. Rescan with ⌘R.
 2. Browse the sidebar lists and folders. Search and sort sit at the top of the right pane. The open-book icon at the far top-right opens the user guide. Click a clip and the main pane shows the original: video loads a player, photos are decoded to the screen. The grid stays on thumbnails. A video thumbnail shows a faint play mark when the pointer is off it. Rest there for 2 seconds and it plays in the tile; move away and it stops. The clip already open in the main player does not play again in its tile. Photos stay still. Audio does not play in the grid. Drag a tile to a browser, DaVinci Resolve, Photoshop, Terminal, or Finder and the other app gets the original path. Space plays, P toggles fullscreen, [ / ] moves to the previous / next item. ⌘/ lists shortcuts.
 3. **Hand tags:** select one clip or a similar group, click a preset on the right, or type your own word and press Return. Click a tag to remove it.
-4. **AI tags:** local AI is on by default and runs first. Frames stay on this Mac. Choose Apple Vision (built in), Florence-2 Base (about 370 MB), or RAM++ (about 2.8 GB) under `~/rolltag/models/`. If that model is missing or fails, RollTag can fall back to a [Gemini](https://aistudio.google.com/api-keys) or [OpenAI](https://platform.openai.com/api-keys) key. Import never runs AI by itself. Inspector / ⌥⌘T waits for Done or Cancel. Right-click **Untagged** or the grid for **AI Batch Tag**. Sidebar **Untagged** only sends files with no tags yet; to replace bad AI tags, select those clips and batch again. A batch of more than 10 files shows **Stop**. Files with GPS get a place name first. Folder names are hints only and are not written as tags. On-device Vision checks for a real person; empty scenes do not get portrait tags. Running AI again replaces previous AI tags and keeps hand tags. **AI tags can be wrong — review them.**
+4. **AI tags:** local AI is on by default and runs first. Frames stay on this Mac. Choose Qwen3-VL 4B (default, about 3.11 GB, steadier but slower), Qwen3-VL 2B (about 1.79 GB, faster, wrong more often), or Apple Vision (built in, only lists what it detects). Qwen3-VL writes a description and tags, can run on a whole folder, pause and resume, and a batch can be undone. When Local AI is off or Apple Vision fails, RollTag can use a [Gemini](https://aistudio.google.com/api-keys) or [OpenAI](https://platform.openai.com/api-keys) key. Import never runs AI by itself. With Apple Vision or the cloud, Inspector / ⌥⌘T waits for Done or Cancel. Right-click **Untagged** or the grid for **AI Batch Tag**. Sidebar **Untagged** only sends files with no tags yet; to replace bad AI tags, select those clips and batch again. A batch of more than 10 files shows **Stop**. Files with GPS get a place name first. Folder names are hints only and are not written as tags. On-device Vision checks for a real person; empty scenes do not get portrait tags. Running AI again replaces previous AI tags and keeps hand tags. **AI tags can be wrong — review them.**
 5. **Video files the Mac cannot decode:** WebM / MKV using VP8 or VP9 play through the system browser engine. AV1 does not. If ffmpeg from Homebrew is installed, RollTag makes an H.264 preview and plays that; the first time waits, later opens use the cached preview. Otherwise use **Open with default app**, or QuickTime, Preview, or another app. The grid context menu has the same action.
 6. **Duplicates:** sidebar or ⌘⇧D. A / D keep one side, S keeps all, Enter sends the rest to Trash. **Trim** on a single video uses an in/out strip; pick a folder and filename, then the new clip is indexed in the background. **GPX:** import a track from the warehouse menu, then right-click a folder to apply it. Coordinates go into the warehouse index, not the original file.
 

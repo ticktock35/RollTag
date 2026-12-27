@@ -126,7 +126,7 @@ final class AITagClient {
         retries: Int
     ) async throws -> [String: Any] {
         let body = try JSONSerialization.data(withJSONObject: payload)
-        var lastError: Error = AITagError.requestFailed("request_failed")
+        var lastError: Error = AITagError.requestFailed(String(localized: "ai.error.requestFailed"))
         for attempt in 0..<retries {
             try Task.checkCancellation()
             var request = URLRequest(url: url)
@@ -141,7 +141,7 @@ final class AITagClient {
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if (200..<300).contains(status) {
                     guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                        throw AITagError.requestFailed("cannot_parse_response")
+                        throw AITagError.requestFailed(String(localized: "ai.error.badAnswer"))
                     }
                     return object
                 }
@@ -161,7 +161,7 @@ final class AITagClient {
                 if AITaggingStop.isCancellation(error) {
                     throw CancellationError()
                 }
-                lastError = AITagError.requestFailed(String((error.localizedDescription).prefix(200)).ifEmpty("network_error"))
+                lastError = AITagError.requestFailed(String((error.localizedDescription).prefix(200)).ifEmpty(String(localized: "ai.error.requestFailed")))
                 if attempt + 1 < retries {
                     let nanoseconds = UInt64(AITagSuggest.retrySeconds(status: 503, body: "", attempt: attempt) * 1_000_000_000)
                     try await Task.sleep(nanoseconds: nanoseconds)

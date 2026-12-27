@@ -151,38 +151,6 @@
         }
       }
     },
-    "ai.capability.florence2_base" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dense scene captioning on CPU"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密集場景描述，CPU 推論"
-          }
-        }
-      }
-    },
-    "ai.capability.ram_plus" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open-set tagging on CPU"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開放式標籤，CPU 推論"
-          }
-        }
-      }
-    },
     "ai.capability.openai" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -414,13 +382,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Could not extract frames from this file."
+            "value" : "No picture could be read from this file. It may be damaged or in an unsupported format."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這支檔抽不出幀。"
+            "value" : "這個檔案讀不出畫面，可能壞了，或是不支援的格式。"
           }
         }
       }
@@ -488,38 +456,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple Vision"
-          }
-        }
-      }
-    },
-    "ai.provider.florence2_base" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MS Florence-2 Base"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "MS Florence-2 Base"
-          }
-        }
-      }
-    },
-    "ai.provider.ram_plus" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RAM++"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "RAM++"
           }
         }
       }
@@ -739,13 +675,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Extract frames and send to Gemini, then GPT-4.1-mini if needed. Already tagged clips can be tagged again."
+            "value" : "Look at the pictures with the AI chosen in Settings → AI and add tags. Tags you added yourself are never touched."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "抽幀後先送 Gemini，沒有或失敗再送 gpt-4.1-mini。已打過標的也可再打。"
+            "value" : "用「設定 → AI」選的方式看畫面打標。使用者自己加的 tag 不會被動到。"
           }
         }
       }
@@ -4291,13 +4227,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Local AI is on by default and runs first: frames stay on this Mac. Add a Gemini or OpenAI key as fallback. AI tagging appears once you select a video or photo. Import never runs automatically."
+            "value" : "Local AI is on by default: frames stay on this Mac. You can also add a Gemini or OpenAI key, used when Local AI is off or Apple Vision fails. AI tagging appears once you select a video or photo. Import never runs automatically."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "預設先用本機 AI：畫面留在這台 Mac。可再填 Gemini 或 OpenAI key 當備援。選了影片或照片才會出現 AI 打標。匯入不會自動跑。"
+            "value" : "預設用本機 AI：畫面留在這台 Mac。也可以填 Gemini 或 OpenAI key，本機 AI 關掉或 Apple Vision 失敗時使用。選了影片或照片才會出現 AI 打標。匯入不會自動跑。"
           }
         }
       }
@@ -4403,45 +4339,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Native system framework, ultra fast, no download, 0 disk space."
+            "value" : "Built into macOS, very fast, nothing to download. Only lists the people, animals, objects and text it detects; writes no description."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "系統原生、極速、免下載、零硬碟佔用"
-          }
-        }
-      }
-    },
-    "settings.ai.local.scheme.florence2_base.desc" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dense scene captioning, ONNX CPU."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "密集場景描述 (Dense Captioning)，ONNX CPU"
-          }
-        }
-      }
-    },
-    "settings.ai.local.scheme.ram_plus.desc" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open-set real-world image tagging, ONNX CPU."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "真實世界開放式標籤 (Open-set Tagging)，ONNX CPU"
+            "value" : "系統內建，很快，免下載。只列出偵測到的人數、動物、物件和文字，不寫描述。"
           }
         }
       }
@@ -4451,13 +4355,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Local AI runs first when enabled. If inference fails or models are not ready, RollTag automatically falls back to configured cloud platforms."
+            "value" : "With Qwen3-VL, an item it cannot describe is marked as failed and is not sent to the cloud. With Apple Vision, a failure falls back to the cloud platforms you have entered a key for."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本機 AI 開啟時優先執行；推論失敗或模型未就緒時，自動備援至已填寫 Key 的雲端平台。"
+            "value" : "選 Qwen3-VL 時，看不懂的項目會記為失敗，不會改送雲端。選 Apple Vision 時，失敗會改用已填 Key 的雲端平台。"
           }
         }
       }
@@ -4963,13 +4867,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Priority: Local AI first (private, on this Mac), then Gemini 3.5 Flash Lite, then gpt-4.1-mini. Cloud failures fall back immediately."
+            "value" : "When the cloud is used, Gemini 3.5 Flash Lite goes first, then gpt-4.1-mini. If one fails, the other is tried immediately."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "優先使用本機 AI（畫面不送出），其次 Gemini 3.5 Flash Lite，再來 gpt-4.1-mini。雲端失敗立刻改送備援平台。"
+            "value" : "使用雲端時先送 Gemini 3.5 Flash Lite，再來 gpt-4.1-mini。一個失敗立刻改送另一個。"
           }
         }
       }
@@ -5338,6 +5242,358 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "常用詞"
+          }
+        }
+      }
+    },
+    "settings.mcp" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI Access (MCP)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 連線 (MCP)"
+          }
+        }
+      }
+    },
+    "settings.mcp.copied" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拷貝"
+          }
+        }
+      }
+    },
+    "settings.mcp.copy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷貝"
+          }
+        }
+      }
+    },
+    "settings.mcp.detail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let Claude Desktop, Claude Code and other MCP apps on this Mac look up your tags, search photos and videos, see thumbnails, and list duplicates and retouch candidates. Read only: they cannot tag, move or delete anything. RollTag has to stay open while they ask."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓這台 Mac 上的 Claude Desktop、Claude Code 等支援 MCP 的 App 查你的標籤、搜尋照片和影片、看縮圖，以及列出重複檔和可能的修圖。只能讀：不能打標、搬檔或刪除。查詢時 RollTag 要開著。"
+          }
+        }
+      }
+    },
+    "settings.mcp.enable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow AI apps to read RollTag"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許 AI App 讀取 RollTag"
+          }
+        }
+      }
+    },
+    "settings.mcp.gps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Provide GPS locations"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提供 GPS 位置"
+          }
+        }
+      }
+    },
+    "settings.mcp.gps.detail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When off, coordinates are withheld, along with tags that may contain a place name looked up from GPS (tags added from the path or location, and all free-text AI keywords; AI tags from the built-in categories are still shared). Place names you typed yourself, or that are in file and folder names or notes, are still visible."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉時不給座標，也不給可能含有 GPS 反查地名的標籤（由路徑或位置帶上的標籤，以及所有 AI 自己寫的關鍵字；AI 打的預設分類標籤照給）。你自己打的地名，或寫在檔名、資料夾名、備註裡的地名，仍然看得到。"
+          }
+        }
+      }
+    },
+    "settings.mcp.privacy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What an AI app reads here (file names, folders, tags, notes, capture times, thumbnails) is sent to that app's AI service. Original files are never provided."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI App 在這裡讀到的內容（檔名、資料夾、標籤、備註、拍攝時間、縮圖）會送到那個 App 的 AI 服務。原始檔案一律不提供。"
+          }
+        }
+      }
+    },
+    "settings.mcp.retry" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再試一次"
+          }
+        }
+      }
+    },
+    "settings.mcp.setup" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How to connect"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "怎麼連接"
+          }
+        }
+      }
+    },
+    "settings.mcp.setup.code" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run this once in Terminal, then start a new Claude Code session."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「終端機」執行一次，然後開新的 Claude Code 對話。"
+          }
+        }
+      }
+    },
+    "settings.mcp.setup.desktop" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add this to ~/Library/Application Support/Claude/claude_desktop_config.json (if the file already has mcpServers, add only the rolltag entry), then quit and reopen Claude Desktop."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加到 ~/Library/Application Support/Claude/claude_desktop_config.json（檔案裡已經有 mcpServers 的話，只加 rolltag 那一項），然後結束並重開 Claude Desktop。"
+          }
+        }
+      }
+    },
+    "settings.mcp.setup.translocated" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS is running RollTag from a temporary location, so the path below will change. Move RollTag to Applications, open it again, then copy these."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 目前從暫時的位置執行 RollTag，下面的路徑之後會變。先把 RollTag 移到「應用程式」再打開一次，再回來複製。"
+          }
+        }
+      }
+    },
+    "settings.mcp.status.alreadyServing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another open copy of RollTag is already answering AI apps. Quit it, then try again."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一個開著的 RollTag 已經在回應 AI App。先結束它，再試一次。"
+          }
+        }
+      }
+    },
+    "settings.mcp.status.failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't start: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法啟動：%@"
+          }
+        }
+      }
+    },
+    "settings.mcp.status.off" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off. Nothing is listening."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已關閉，沒有在接受連線。"
+          }
+        }
+      }
+    },
+    "settings.mcp.status.on" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On. Only apps running as you on this Mac can connect."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已開啟。只有這台 Mac 上以你的帳號執行的 App 連得上。"
+          }
+        }
+      }
+    },
+    "settings.mcp.status.pathTooLong" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't start: the path to your home folder is too long for a macOS socket."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法啟動：你的個人專屬資料夾路徑太長，macOS 的 socket 放不下。"
+          }
+        }
+      }
+    },
+    "settings.mcp.status.unsafeDirectory" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't start: ~/Library/Application Support/RollTag/mcp isn't a folder that only you own."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法啟動：~/Library/Application Support/RollTag/mcp 不是只屬於你的資料夾。"
+          }
+        }
+      }
+    },
+    "settings.mcp.warehouses" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warehouses AI apps may read"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI App 可以讀的倉庫"
+          }
+        }
+      }
+    },
+    "settings.mcp.warehouses.detail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All off to begin with. A warehouse that is off here, unplugged or ejected is invisible to AI apps, including when its folder is inside a warehouse that is on. Changes apply right away."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一開始全部關閉。這裡沒開、沒接上或已退出的倉庫，AI App 都看不到，就算它的資料夾放在已開放的倉庫裡面也一樣。改了立刻生效。"
+          }
+        }
+      }
+    },
+    "settings.mcp.warehouses.empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No warehouses yet."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有倉庫。"
           }
         }
       }
@@ -7324,6 +7580,1718 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "主要顯示器"
+          }
+        }
+      }
+    },
+    "models.folder.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model location"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型位置"
+          }
+        }
+      }
+    },
+    "models.folder.default" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預設"
+          }
+        }
+      }
+    },
+    "models.folder.choose" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇…"
+          }
+        }
+      }
+    },
+    "models.folder.reveal" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Finder"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 Finder 顯示"
+          }
+        }
+      }
+    },
+    "models.folder.reset" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Default"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還原預設"
+          }
+        }
+      }
+    },
+    "models.folder.choosePrompt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use This Folder"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用這個資料夾"
+          }
+        }
+      }
+    },
+    "models.folder.chooseMessage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose where to keep local AI models. If you pick a whole disk, RollTag uses a RollTagModels folder on it."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇放本機 AI 模型的位置。選整顆磁碟的話，會放進裡面的 RollTagModels 資料夾。"
+          }
+        }
+      }
+    },
+    "models.folder.detail" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloaded models are kept here. They can live on an external SSD; connect it before tagging with them. RollTag leaves other files in this folder alone."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載的模型放在這裡。可以放外接 SSD，用這些模型打標時要接著。資料夾裡的其他檔案 RollTag 不會動。"
+          }
+        }
+      }
+    },
+    "models.folder.changed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model location changed."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已更改模型位置。"
+          }
+        }
+      }
+    },
+    "models.folder.changedLeft" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model location changed. Models already downloaded are still in %@."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已更改模型位置。之前下載的模型還在 %@。"
+          }
+        }
+      }
+    },
+    "models.folder.changedOldMissing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model location changed. The disk “%@” with the old location isn't connected, so nothing was moved from it."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已更改模型位置。原本位置的磁碟「%@」沒接上，那裡的模型沒有搬過來。"
+          }
+        }
+      }
+    },
+    "models.move.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move downloaded models too?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要把已下載的模型一起搬過去嗎？"
+          }
+        }
+      }
+    },
+    "models.move.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (%2$@)\nFrom: %3$@\nTo: %4$@\n\nEach file is checked after copying, and only then removed from the old location."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@（%2$@）\n從：%3$@\n到：%4$@\n\n每個檔案複製後會先核對，沒問題才刪掉舊位置的。"
+          }
+        }
+      }
+    },
+    "models.move.move" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搬過去"
+          }
+        }
+      }
+    },
+    "models.move.onlyChange" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only Change Location"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只改位置"
+          }
+        }
+      }
+    },
+    "models.move.running" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moving and checking models. The old location stays in use until this finishes."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在搬移並核對模型。做完之前仍使用原本的位置。"
+          }
+        }
+      }
+    },
+    "models.move.done" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models moved to the new location."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型已搬到新位置。"
+          }
+        }
+      }
+    },
+    "models.move.doneLeft" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models moved. These originals were not removed (a file changed in the meantime, or it couldn't be deleted): %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型已搬到新位置。這些原檔沒有刪掉（檔案在途中變了，或無法刪除）：%@"
+          }
+        }
+      }
+    },
+    "models.move.keptOwn" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your own files were left where they are: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你自己放的檔案沒有動，還在：%@"
+          }
+        }
+      }
+    },
+    "settings.ai.local.deletedKept" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model deleted. Your own files are still in %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型已刪除。你自己放的檔案還在 %@"
+          }
+        }
+      }
+    },
+    "models.move.cancelled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move cancelled. Models and the setting are unchanged."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消搬移，模型和設定都沒有變。"
+          }
+        }
+      }
+    },
+    "models.move.failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models were not moved; the setting is unchanged. %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型沒有搬成，設定沒有變。%@"
+          }
+        }
+      }
+    },
+    "models.move.tagLater" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models are being moved. Tag with this model after that finishes."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在搬移模型，搬完再用這個模型打標。"
+          }
+        }
+      }
+    },
+    "models.block.downloading" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The location can't change while a model is downloading."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型下載中，不能更改位置。"
+          }
+        }
+      }
+    },
+    "models.block.moving" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models are being moved. Wait for it to finish, or cancel it."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型正在搬移，等它做完或先取消。"
+          }
+        }
+      }
+    },
+    "models.block.tagging" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The location can't change while AI tagging is running."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 打標進行中，不能更改位置。"
+          }
+        }
+      }
+    },
+    "models.error.diskMissing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The disk “%@” with the models isn't connected. Connect it first; models already downloaded are still on it."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放模型的磁碟「%@」沒接上，請先接上。下載過的模型還在上面，不必重新下載。"
+          }
+        }
+      }
+    },
+    "models.error.notWritable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RollTag can't write to this folder: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法寫入這個資料夾：%@"
+          }
+        }
+      }
+    },
+    "models.error.notAFolder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is not a folder: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這不是資料夾：%@"
+          }
+        }
+      }
+    },
+    "models.error.insideWarehouse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder is inside the warehouse “%@”. Choose one outside your warehouses."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個資料夾在倉庫「%@」裡面。請選倉庫以外的位置。"
+          }
+        }
+      }
+    },
+    "models.error.containsWarehouse" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder contains the warehouse “%@”. Choose one that does not hold a warehouse."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個資料夾裡面有倉庫「%@」。請選裡面沒有倉庫的位置。"
+          }
+        }
+      }
+    },
+    "models.error.insideRollTagData" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder is inside .rolltag, where a warehouse keeps its data. Choose another one."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個資料夾在 .rolltag 裡面，那是倉庫存資料的地方。請選別的位置。"
+          }
+        }
+      }
+    },
+    "models.error.insideModel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This location overlaps the folder of the model “%@”. Choose another one."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個位置跟模型「%@」自己的資料夾重疊。請選別的位置。"
+          }
+        }
+      }
+    },
+    "models.error.notEnoughSpace" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not enough free space: %1$@ needed, %2$@ available."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空間不夠：需要 %1$@，只剩 %2$@。"
+          }
+        }
+      }
+    },
+    "models.error.conflict" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A different file already exists and was not overwritten: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那裡已經有不同的檔案，沒有覆蓋：%@"
+          }
+        }
+      }
+    },
+    "models.error.unsupportedItem" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is a link or special file, which RollTag doesn't move or delete: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是連結或特殊檔案，RollTag 不會搬動或刪除：%@"
+          }
+        }
+      }
+    },
+    "models.error.sourceChanged" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file changed while it was being copied: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製途中檔案被改過：%@"
+          }
+        }
+      }
+    },
+    "models.error.verifyFailed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy does not match the original: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製出來的檔案跟原本的不一樣：%@"
+          }
+        }
+      }
+    },
+    "models.error.system" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：%2$@"
+          }
+        }
+      }
+    },
+    "settings.ai.local.diskMissing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disk “%@” not connected"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟「%@」沒接上"
+          }
+        }
+      }
+    },
+    "ai.missingModel.disk.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disk “%@” Not Connected"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "磁碟「%@」沒接上"
+          }
+        }
+      }
+    },
+    "ai.missingModel.disk.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The %1$@ model is kept on the disk “%2$@”. Connect it, then tag; if it was downloaded before, it is still there."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 的模型放在磁碟「%2$@」。接上後再打標；下載過的模型還在上面，不必重新下載。"
+          }
+        }
+      }
+    },
+    "ai.missingModel.ready.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Is Ready"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 可以用了"
+          }
+        }
+      }
+    },
+    "ai.missingModel.ready.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model was found. You can tag now."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找到模型了，可以開始打標。"
+          }
+        }
+      }
+    },
+    "ai.missingModel.tagNow" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag Now"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始打標"
+          }
+        }
+      }
+    },
+    "warehouse.eject.doneModels" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejected “%@” from RollTag. A model download or move is still using this disk; let it finish or cancel it before ejecting the disk in Finder."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已退出「%@」。這顆磁碟還在下載或搬移 AI 模型，等它做完或取消，再到 Finder 退出磁碟。"
+          }
+        }
+      }
+    },
+    "warehouse.eject.modelsNote" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A model download or move is also using this disk; let it finish or cancel it first."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這顆磁碟也還在下載或搬移 AI 模型，先等它做完或取消。"
+          }
+        }
+      }
+    },
+    "ai.capability.qwen3_vl_4b" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On-device descriptions, steadier"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機看圖說明，較穩定"
+          }
+        }
+      }
+    },
+    "ai.capability.qwen3_vl_2b" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On-device descriptions, faster"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機看圖說明，較快"
+          }
+        }
+      }
+    },
+    "ai.provider.qwen3_vl_4b" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen3-VL 4B"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen3-VL 4B"
+          }
+        }
+      }
+    },
+    "ai.provider.qwen3_vl_2b" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen3-VL 2B"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qwen3-VL 2B"
+          }
+        }
+      }
+    },
+    "settings.ai.local.scheme.qwen3_vl_4b.desc" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writes a description in Chinese and English, and tags in Chinese with English keywords for common ones. Steadier results, but slower."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寫出畫面的中英文描述和中文 tag，常見的 tag 會加上英文。結果較穩定，但比較慢。"
+          }
+        }
+      }
+    },
+    "settings.ai.local.scheme.qwen3_vl_2b.desc" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writes a description in Chinese and English, and tags in Chinese with English keywords for common ones. Faster than 4B, but guesses wrong more often."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寫出畫面的中英文描述和中文 tag，常見的 tag 會加上英文。比 4B 快，但較常猜錯。"
+          }
+        }
+      }
+    },
+    "settings.ai.local.scheme.retired.desc" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RollTag no longer uses this model. Its files are still here; delete them to free up space."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RollTag 不再使用這個模型。檔案還在，可以刪除來空出空間。"
+          }
+        }
+      }
+    },
+    "settings.ai.local.unfinished" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ downloaded"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下載 %1$@，共 %2$@"
+          }
+        }
+      }
+    },
+    "settings.ai.local.resumeButton" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume Download"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續下載"
+          }
+        }
+      }
+    },
+    "models.error.downloadCorrupt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The downloaded file is not right: %@. It has been removed; please download it again."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載的檔案不正確：%@。已經刪掉，請再下載一次。"
+          }
+        }
+      }
+    },
+    "models.error.downloadHTTP" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The download server returned an error (HTTP %lld). What has been downloaded is kept, so you can continue later."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載伺服器回應錯誤（HTTP %lld）。已下載的部分會留著，可以稍後再繼續。"
+          }
+        }
+      }
+    },
+    "models.error.notDownloadable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This model is no longer available for download."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個模型不再提供下載。"
+          }
+        }
+      }
+    },
+    "warehouse.db.itemGone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This file's record is no longer in the warehouse."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個檔案的紀錄已經不在倉庫裡。"
+          }
+        }
+      }
+    },
+    "clip.cancel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消"
+          }
+        }
+      }
+    },
+    "clip.pause" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫停"
+          }
+        }
+      }
+    },
+    "clip.resume" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續"
+          }
+        }
+      }
+    },
+    "clip.pause.help" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stops after the current item. The model's memory is released while paused."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "做完目前這一支再停下來。暫停時會釋放模型占用的記憶體。"
+          }
+        }
+      }
+    },
+    "clip.paused" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused. The current item is finished first."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暫停。目前這一支會先做完。"
+          }
+        }
+      }
+    },
+    "clip.duration.about" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "about %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "約 %@"
+          }
+        }
+      }
+    },
+    "clip.timeLeft" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time left: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩餘時間%@"
+          }
+        }
+      }
+    },
+    "clip.timeLeft.measuring" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimating time left…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在估算剩餘時間…"
+          }
+        }
+      }
+    },
+    "clip.folder.menu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag with On-Device AI…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用本機 AI 打 tag…"
+          }
+        }
+      }
+    },
+    "clip.folder.empty" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder has no photos or videos to tag."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個資料夾裡沒有可以打 tag 的照片或影片。"
+          }
+        }
+      }
+    },
+    "clip.plan.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag with %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 %@ 打 tag"
+          }
+        }
+      }
+    },
+    "clip.plan.count" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld to process: %2$lld photos, %3$lld videos."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要處理 %1$lld 支：照片 %2$lld、影片 %3$lld。"
+          }
+        }
+      }
+    },
+    "clip.plan.doneSkipped" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld already done will be skipped."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另外 %lld 支之前做過了，會跳過。"
+          }
+        }
+      }
+    },
+    "clip.plan.doneAgain" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes %lld already done; their AI tags and descriptions will be replaced."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含之前做過的 %lld 支，原本的 AI tag 和描述會換成新的。"
+          }
+        }
+      }
+    },
+    "clip.plan.allDone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All of these are done. To replace the results, turn on “Tag again”."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些都做過了。要換掉原本的結果，請勾選「重新打 tag」。"
+          }
+        }
+      }
+    },
+    "clip.plan.time" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimated time: %@, based on this Mac's recent speed."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預估時間%@，依這台 Mac 最近的速度計算。"
+          }
+        }
+      }
+    },
+    "clip.plan.noSpeed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No speed has been measured on this Mac yet. The time left appears after the first few items."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 還沒有速度紀錄，開始後做完幾支就會顯示剩餘時間。"
+          }
+        }
+      }
+    },
+    "clip.plan.retag" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag again (including finished items)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新打 tag（做過的也重做）"
+          }
+        }
+      }
+    },
+    "clip.plan.note" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tags you added yourself are not touched. The whole batch can be undone afterwards. If you stop or quit, the next run continues with what is left."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自己加的 tag 不會動。做完可以整批復原；中途停止或關掉 App，下次會從沒做的接著做。"
+          }
+        }
+      }
+    },
+    "clip.plan.start" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始"
+          }
+        }
+      }
+    },
+    "clip.summary.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld done, %2$lld failed, %3$lld not done"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成 %1$lld 支、失敗 %2$lld 支、還沒做 %3$lld 支"
+          }
+        }
+      }
+    },
+    "clip.summary.resume" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run it again to continue with the failed and unfinished items."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失敗和還沒做的，再執行一次就會接著做。"
+          }
+        }
+      }
+    },
+    "clip.summary.keep" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Results"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留下結果"
+          }
+        }
+      }
+    },
+    "clip.undo.button" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo This Batch"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復原這一批"
+          }
+        }
+      }
+    },
+    "clip.undo.menu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo Last AI Tagging Batch…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復原上一批 AI tag…"
+          }
+        }
+      }
+    },
+    "clip.undo.title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo the last AI tagging batch?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要復原上一批 AI tag 嗎？"
+          }
+        }
+      }
+    },
+    "clip.undo.message" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@, %3$lld items. Tags and descriptions go back to what they were before the batch. Tags you changed by hand since then are kept."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$@，共 %3$lld 支。tag 和描述會回到這一批之前；之後你手動改過的 tag 會保留。"
+          }
+        }
+      }
+    },
+    "clip.undo.confirm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "復原"
+          }
+        }
+      }
+    },
+    "clip.undo.done" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld items restored."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已復原 %lld 支。"
+          }
+        }
+      }
+    },
+    "clip.error.unusableAnswer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model's answer could not be used. No tags were written."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型的回答無法使用，沒有寫入任何 tag。"
+          }
+        }
+      }
+    },
+    "clip.error.notInstalled" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model has not been downloaded."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型還沒下載。"
+          }
+        }
+      }
+    },
+    "clip.problem.offline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A warehouse is not connected, so its items were not done."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有倉庫沒接上，裡面的項目還沒做。"
+          }
+        }
+      }
+    },
+    "inspector.aiDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Description"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "描述"
+          }
+        }
+      }
+    },
+    "inspector.aiDescription.source" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI-generated · %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 產生 · %@"
+          }
+        }
+      }
+    },
+    "ai.runningLocally" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On this Mac: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機處理中：%@"
+          }
+        }
+      }
+    },
+    "models.delete.tagging" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models can't be deleted while AI tagging is running."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 打標進行中，不能刪除模型。"
+          }
+        }
+      }
+    },
+    "ai.error.unsupportedProvider" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This AI service isn't supported."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支援這個 AI 服務。"
+          }
+        }
+      }
+    },
+    "ai.error.emptyAnswer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The AI service sent an empty answer."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 服務沒有回傳內容。"
+          }
+        }
+      }
+    },
+    "ai.error.badAnswer" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The AI service's answer couldn't be read."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看不懂 AI 服務回傳的內容。"
+          }
+        }
+      }
+    },
+    "ai.error.blocked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The AI service refused this picture (%@)."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 服務拒絕處理這個畫面（%@）。"
+          }
+        }
+      }
+    },
+    "ai.error.http" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The AI service answered with error %lld."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 服務回傳錯誤 %lld。"
+          }
+        }
+      }
+    },
+    "ai.error.requestFailed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The request to the AI service failed."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 服務的請求失敗。"
+          }
+        }
+      }
+    },
+    "warehouse.db.missing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The warehouse folder can't be found, so nothing was written to it: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到倉庫資料夾，沒有寫入任何東西：%@"
+          }
+        }
+      }
+    },
+    "clip.problem.missing" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped: the warehouse folder can't be found. It may have been moved or deleted: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停下來：找不到倉庫資料夾，可能被搬走或刪掉了：%@"
+          }
+        }
+      }
+    },
+    "clip.summary.failure" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：%2$@"
+          }
+        }
+      }
+    },
+    "models.error.unsafePath" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The download list has an unsafe file name, so nothing was downloaded: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下載清單裡有不安全的檔名，所以沒有下載：%@"
+          }
+        }
+      }
+    },
+    "models.move.keptPartial" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These unfinished downloads were left where they are, because the new place already has those files: %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新位置已經有同樣的檔案，這些沒下載完的檔案留在原處：%@"
           }
         }
       }

@@ -47,13 +47,13 @@ final class PreferenceTests: XCTestCase {
         var file = PreferenceFile.empty
         file = store.updateActiveCloudPlatform(.gemini, in: file)
         file = store.updateLocalAIEnabled(true, in: file)
-        file = store.updateLocalAIScheme(.florence2Base, in: file)
+        file = store.updateLocalAIScheme(.qwen2B, in: file)
         file = store.updateAIKey(provider: .gemini, apiKey: "gem-test", model: "gemini-3.5-flash", in: file)
         try store.save(file)
         let loaded = try store.load()
         XCTAssertEqual(loaded.ai.activeCloudPlatform, .gemini)
         XCTAssertTrue(loaded.ai.localAIEnabled)
-        XCTAssertEqual(loaded.ai.localAIScheme, .florence2Base)
+        XCTAssertEqual(loaded.ai.localAIScheme, .qwen2B)
         XCTAssertEqual(loaded.ai.geminiApiKey, "gem-test")
         XCTAssertEqual(loaded.ai.geminiModel, "gemini-3.5-flash")
         XCTAssertTrue(loaded.ai.hasKey(for: .gemini))
@@ -86,7 +86,7 @@ final class PreferenceTests: XCTestCase {
         try Data(flatJSON.utf8).write(to: store.configURL)
         let loadedFlat = try store.load()
         XCTAssertFalse(loadedFlat.ai.localAIEnabled)
-        XCTAssertEqual(loadedFlat.ai.localAIScheme, .ramPlus)
+        XCTAssertEqual(loadedFlat.ai.localAIScheme, .qwen4B)
         XCTAssertEqual(loadedFlat.ai.activeCloudPlatform, .openai)
         XCTAssertEqual(loadedFlat.ai.openaiApiKey, "sk-test")
         XCTAssertEqual(loadedFlat.ai.openaiModel, "gpt-4.1")
@@ -94,9 +94,70 @@ final class PreferenceTests: XCTestCase {
         try store.save(loadedFlat)
         let reloaded = try store.load()
         XCTAssertFalse(reloaded.ai.localAIEnabled)
-        XCTAssertEqual(reloaded.ai.localAIScheme, .ramPlus)
+        XCTAssertEqual(reloaded.ai.localAIScheme, .qwen4B)
         XCTAssertEqual(reloaded.ai.activeCloudPlatform, .openai)
         XCTAssertEqual(reloaded.ai.openaiApiKey, "sk-test")
+    }
+
+    /// What each stored value becomes, and that a version before Qwen can still read what is written now.
+    func testStoredLocalModelIsConverted() throws {
+        func decoded(_ fields: String) throws -> AIPreference {
+            try JSONDecoder().decode(AIPreference.self, from: Data("{\(fields)}".utf8))
+        }
+        for (fields, scheme) in [
+            ("", LocalAIScheme.qwen4B),
+            (#""localAIScheme":"florence2_base""#, .qwen4B),
+            (#""localAIScheme":"ram_plus""#, .qwen4B),
+            (#""localAIScheme":"something_newer""#, .qwen4B),
+            (#""localAIScheme":7"#, .qwen4B),
+            // Written by default before there was a choice, so it says nothing about what the user wants.
+            (#""localAIScheme":"apple_vision""#, .qwen4B),
+            (#""localAIScheme":"apple_vision","localAIModel":"apple_vision""#, .appleVision),
+            (#""localAIScheme":"apple_vision","localAIModel":"qwen3_vl_2b""#, .qwen2B),
+            (#""localAIScheme":"apple_vision","localAIModel":"ram_plus""#, .qwen4B),
+        ] {
+            XCTAssertEqual(try decoded(fields).localAIScheme, scheme, fields)
+        }
+
+        for scheme in LocalAIScheme.allCases {
+            var ai = AIPreference.empty
+            ai.localAIScheme = scheme
+            ai.setClipSpeed(ClipSpeed(photo: 12, video: 24), of: scheme.defaultModel)
+            let data = try JSONEncoder().encode(ai)
+            XCTAssertEqual(try JSONDecoder().decode(AIPreference.self, from: data), ai)
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            XCTAssertEqual(object["localAIScheme"] as? String, "apple_vision")
+        }
+    }
+
+    /// The first version stored speeds by model name alone, measured with larger pictures and longer answers.
+    func testClipSpeedsOfAnEarlierVersionAreNotUsed() throws {
+        let model = LocalAIScheme.qwen4B.defaultModel, other = LocalAIScheme.qwen2B.defaultModel
+        var ai = try JSONDecoder().decode(AIPreference.self, from: Data(
+            #"{"clipSpeeds":{"\#(model)":{"photo":12,"video":24},"\#(other)":{"photo":6}}}"#.utf8
+        ))
+        XCTAssertNil(ai.clipSpeed(of: model))
+        XCTAssertNil(ai.clipSpeed(of: other))
+        ai.setClipSpeed(ClipSpeed(photo: 5), of: model)
+        ai = try JSONDecoder().decode(AIPreference.self, from: JSONEncoder().encode(ai))
+        XCTAssertEqual(ai.clipSpeed(of: model), ClipSpeed(photo: 5))
+        XCTAssertNil(ai.clipSpeeds[model], "the old one goes when there is a new one")
+        XCTAssertNotNil(ai.clipSpeeds[other])
+    }
+
+    /// One value from a newer version must not lose the rest of the settings.
+    func testUnknownCloudPlatformKeepsTheOtherSettings() throws {
+        for value in [#""claude""#, "7", "null"] {
+            let ai = try JSONDecoder().decode(AIPreference.self, from: Data(
+                #"{"activeCloudPlatform":\#(value),"geminiApiKey":"k","openaiModel":"m"}"#.utf8
+            ))
+            XCTAssertEqual(ai.geminiApiKey, "k")
+            XCTAssertEqual(ai.openaiModel, "m")
+            // Which service was meant is not known, so none is used. No value at all is still the default.
+            XCTAssertEqual(ai.activeCloudPlatform, value == "null" ? .gemini : nil)
+        }
+        let known = try JSONDecoder().decode(AIPreference.self, from: Data(#"{"activeCloudPlatform":"openai"}"#.utf8))
+        XCTAssertEqual(known.activeCloudPlatform, .openai)
     }
 
     func testGlossaryRoundTripAndLegacyConfigStaysEmpty() throws {

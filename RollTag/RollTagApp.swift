@@ -13,7 +13,7 @@ final class RollTagAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-@main
+/// Launched by `RollTagMain` (Services/MCP/MCPBridge.swift), which handles `--mcp` before any of this exists.
 struct RollTagApp: App {
     @NSApplicationDelegateAdaptor(RollTagAppDelegate.self) private var appDelegate
     @State private var model = AppEnvironment.isRunningTests
@@ -86,6 +86,11 @@ struct RollTagApp: App {
                     .keyboardShortcut("t", modifiers: [.command, .option])
                     .disabled(!model.canTagWithAI)
                 }
+                Divider()
+                Button(String(localized: "clip.undo.menu")) {
+                    model.requestUndoAIBatch()
+                }
+                .disabled(!model.canUndoAIBatch)
             }
             CommandMenu(String(localized: "menu.playback")) {
                 Button(String(localized: "player.playPause")) {

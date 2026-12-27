@@ -12,6 +12,8 @@ struct PreferenceFile: Codable, Equatable {
     var fontSizeStep: Int
     /// Audio waveform above the player's scrub bar. Default on; only `false` is written to config.json.
     var showsAudioWaveform: Bool
+    /// Settings → AI 連線 (MCP). Everything off by default; only written once something is turned on.
+    var mcp: MCPPreference = .empty
 
     static let currentVersion = 1
 
@@ -26,6 +28,7 @@ struct PreferenceFile: Codable, Equatable {
         case primaryDisplayID
         case fontSizeStep
         case showsAudioWaveform
+        case mcp
     }
 
     static var empty: PreferenceFile {
@@ -80,6 +83,8 @@ struct PreferenceFile: Codable, Equatable {
             try container.decodeIfPresent(Int.self, forKey: .fontSizeStep) ?? AppFontSize.defaultStep
         )
         showsAudioWaveform = try container.decodeIfPresent(Bool.self, forKey: .showsAudioWaveform) ?? true
+        // A value this version cannot read means nothing is shared, and must not make the whole file unreadable.
+        mcp = (try? container.decodeIfPresent(MCPPreference.self, forKey: .mcp)).flatMap { $0 } ?? .empty
     }
 
     func encode(to encoder: Encoder) throws {
@@ -109,28 +114,78 @@ struct PreferenceFile: Codable, Equatable {
         if !showsAudioWaveform {
             try container.encode(showsAudioWaveform, forKey: .showsAudioWaveform)
         }
+        if mcp != .empty {
+            try container.encode(mcp, forKey: .mcp)
+        }
+    }
+}
+
+/// What AI apps may read through the MCP server. Every switch defaults to off.
+struct MCPPreference: Codable, Equatable {
+    var enabled: Bool
+    var allowedWarehouseIDs: Set<UUID>
+    var shareGPS: Bool
+
+    static let empty = MCPPreference(enabled: false, allowedWarehouseIDs: [], shareGPS: false)
+
+    init(enabled: Bool, allowedWarehouseIDs: Set<UUID>, shareGPS: Bool) {
+        self.enabled = enabled
+        self.allowedWarehouseIDs = allowedWarehouseIDs
+        self.shareGPS = shareGPS
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        allowedWarehouseIDs = try container.decodeIfPresent(Set<UUID>.self, forKey: .allowedWarehouseIDs) ?? []
+        shareGPS = try container.decodeIfPresent(Bool.self, forKey: .shareGPS) ?? false
     }
 }
 
 enum LocalAIScheme: String, CaseIterable, Identifiable, Codable {
+    case qwen4B = "qwen3_vl_4b"
+    case qwen2B = "qwen3_vl_2b"
     case appleVision = "apple_vision"
+    // Never ran their own model. Only here so that files already downloaded can be seen, moved and deleted.
     case florence2Base = "florence2_base"
     case ramPlus = "ram_plus"
 
+    static let standard = LocalAIScheme.qwen4B
+
+    /// What can be chosen in Settings.
+    static let allCases: [LocalAIScheme] = [.qwen4B, .qwen2B, .appleVision]
+    static let retired: [LocalAIScheme] = [.florence2Base, .ramPlus]
+
     var id: String { rawValue }
+
+    /// Qwen3-VL: 4B and 2B are one engine and only differ in the model folder.
+    var isQwen: Bool { self == .qwen4B || self == .qwen2B }
 
     var provider: AIProvider {
         switch self {
+        case .qwen4B, .florence2Base, .ramPlus: return .qwen4B
+        case .qwen2B: return .qwen2B
         case .appleVision: return .appleVision
-        case .florence2Base: return .florence2Base
-        case .ramPlus: return .ramPlus
         }
     }
 
-    var defaultModel: String { rawValue }
+    /// The name recorded with each result.
+    var defaultModel: String {
+        switch self {
+        case .qwen4B: return "qwen3-vl-4b-4bit"
+        case .qwen2B: return "qwen3-vl-2b-4bit"
+        case .appleVision, .florence2Base, .ramPlus: return rawValue
+        }
+    }
+
+    static func title(forModel model: String) -> String {
+        allCases.first { $0.defaultModel == model }?.title ?? model
+    }
 
     var title: String {
         switch self {
+        case .qwen4B: return "Qwen3-VL 4B"
+        case .qwen2B: return "Qwen3-VL 2B"
         case .appleVision: return "Apple Vision"
         case .florence2Base: return "MS Florence-2 Base"
         case .ramPlus: return "RAM++"
@@ -139,20 +194,22 @@ enum LocalAIScheme: String, CaseIterable, Identifiable, Codable {
 
     var detail: String {
         switch self {
+        case .qwen4B:
+            return String(localized: "settings.ai.local.scheme.qwen3_vl_4b.desc")
+        case .qwen2B:
+            return String(localized: "settings.ai.local.scheme.qwen3_vl_2b.desc")
         case .appleVision:
             return String(localized: "settings.ai.local.scheme.apple_vision.desc")
-        case .florence2Base:
-            return String(localized: "settings.ai.local.scheme.florence2_base.desc")
-        case .ramPlus:
-            return String(localized: "settings.ai.local.scheme.ram_plus.desc")
+        case .florence2Base, .ramPlus:
+            return String(localized: "settings.ai.local.scheme.retired.desc")
         }
     }
 }
 
 enum AIProvider: String, CaseIterable, Identifiable, Codable, Hashable {
+    case qwen4B = "qwen3_vl_4b"
+    case qwen2B = "qwen3_vl_2b"
     case appleVision = "apple_vision"
-    case florence2Base = "florence2_base"
-    case ramPlus = "ram_plus"
     case gemini
     case openai
     case twelvelabs
@@ -162,7 +219,7 @@ enum AIProvider: String, CaseIterable, Identifiable, Codable, Hashable {
     var id: String { rawValue }
 
     var isLocal: Bool {
-        self == .appleVision || self == .florence2Base || self == .ramPlus
+        self == .appleVision || self == .qwen4B || self == .qwen2B
     }
 
     var localizationKey: String { "ai.provider.\(rawValue)" }
@@ -201,10 +258,10 @@ enum AIProvider: String, CaseIterable, Identifiable, Codable, Hashable {
             ["gpt-4.1-mini", "gpt-4.1", "gpt-4o"]
         case .appleVision:
             ["apple_vision"]
-        case .florence2Base:
-            ["florence2_base"]
-        case .ramPlus:
-            ["ram_plus"]
+        case .qwen4B:
+            [LocalAIScheme.qwen4B.defaultModel]
+        case .qwen2B:
+            [LocalAIScheme.qwen2B.defaultModel]
         case .twelvelabs:
             ["pegasus-1.2"]
         case .dashscope:
@@ -252,6 +309,27 @@ struct AITaggingRoute: Equatable {
     var model: String
 }
 
+/// Seconds one photo and one video took, averaged over recent clips.
+struct ClipSpeed: Codable, Equatable {
+    var photo: Double?
+    var video: Double?
+
+    mutating func add(seconds: Double, isVideo: Bool) {
+        // Recent clips count more, so a changed Mac or model shows up after a few of them.
+        func blended(_ old: Double?) -> Double { old.map { $0 * 0.8 + seconds * 0.2 } ?? seconds }
+        if isVideo { video = blended(video) } else { photo = blended(photo) }
+    }
+
+    /// Nil until something has been measured. One kind stands in for the other: a video (three pictures) takes about
+    /// one and a half times as long as a photo.
+    func estimate(photos: Int, videos: Int) -> Double? {
+        guard let onePhoto = photo ?? video.map({ $0 / 1.5 }), let oneVideo = video ?? photo.map({ $0 * 1.5 }) else {
+            return nil
+        }
+        return Double(photos) * onePhoto + Double(videos) * oneVideo
+    }
+}
+
 struct AIProviderSettings: Codable, Equatable {
     var apiKey: String
     var model: String
@@ -267,10 +345,26 @@ struct AIPreference: Codable, Equatable {
     var openaiModel: String
     var skipImplausibleCaptureDates: Bool
     var examples: [AITaggingExample]
+    /// Where local models are kept. Nil (not written) means `~/rolltag/models`.
+    var modelsFolder: String?
+    /// How fast this Mac was the last time it described clips, by model name and prompt version: another prompt or
+    /// picture size has another speed. For the estimate before a run.
+    private(set) var clipSpeeds: [String: ClipSpeed] = [:]
+
+    func clipSpeed(of model: String) -> ClipSpeed? { clipSpeeds["\(model)#\(ClipPrompt.version)"] }
+
+    /// Also drops what was measured with earlier versions.
+    mutating func setClipSpeed(_ speed: ClipSpeed, of model: String) {
+        clipSpeeds = clipSpeeds.filter { $0.key != model && !$0.key.hasPrefix(model + "#") }
+        clipSpeeds["\(model)#\(ClipPrompt.version)"] = speed
+    }
 
     enum CodingKeys: String, CodingKey {
         case localAIEnabled
+        /// Only written, never read: older versions cannot read a config whose value they do not know, so they always
+        /// find `apple_vision` here. `localAIModel` has the real choice.
         case localAIScheme
+        case localAIModel
         case activeCloudPlatform
         case geminiApiKey
         case geminiModel
@@ -278,6 +372,8 @@ struct AIPreference: Codable, Equatable {
         case openaiModel
         case skipImplausibleCaptureDates
         case examples
+        case modelsFolder
+        case clipSpeeds
 
         // Legacy compatibility keys
         case useJoyTag
@@ -288,7 +384,7 @@ struct AIPreference: Codable, Equatable {
     static var empty: AIPreference {
         AIPreference(
             localAIEnabled: true,
-            localAIScheme: .appleVision,
+            localAIScheme: .standard,
             activeCloudPlatform: .gemini,
             geminiApiKey: "",
             geminiModel: "gemini-3.5-flash-lite",
@@ -301,14 +397,15 @@ struct AIPreference: Codable, Equatable {
 
     init(
         localAIEnabled: Bool = true,
-        localAIScheme: LocalAIScheme = .appleVision,
+        localAIScheme: LocalAIScheme = .standard,
         activeCloudPlatform: AIProvider? = .gemini,
         geminiApiKey: String = "",
         geminiModel: String = "gemini-3.5-flash-lite",
         openaiApiKey: String = "",
         openaiModel: String = "gpt-4.1-mini",
         skipImplausibleCaptureDates: Bool = true,
-        examples: [AITaggingExample] = []
+        examples: [AITaggingExample] = [],
+        modelsFolder: String? = nil
     ) {
         self.localAIEnabled = localAIEnabled
         self.localAIScheme = localAIScheme
@@ -319,6 +416,7 @@ struct AIPreference: Codable, Equatable {
         self.openaiModel = openaiModel.isEmpty ? "gpt-4.1-mini" : openaiModel
         self.skipImplausibleCaptureDates = skipImplausibleCaptureDates
         self.examples = examples
+        self.modelsFolder = modelsFolder
     }
 
     init(from decoder: Decoder) throws {
@@ -336,10 +434,18 @@ struct AIPreference: Codable, Equatable {
             localAIEnabled = true
         }
 
-        localAIScheme = try container.decodeIfPresent(LocalAIScheme.self, forKey: .localAIScheme) ?? .appleVision
+        // `localAIScheme` alone is from a version that wrote `apple_vision` without being asked, or had models that are
+        // gone. That, and anything this version does not know, becomes the standard model.
+        func stored(_ key: CodingKeys) -> String? {
+            (try? container.decodeIfPresent(String.self, forKey: key)).flatMap { $0 }
+        }
+        let scheme = stored(.localAIModel).flatMap(LocalAIScheme.init(rawValue:))
+        localAIScheme = scheme.flatMap { LocalAIScheme.allCases.contains($0) ? $0 : nil } ?? .standard
 
-        if let active = try container.decodeIfPresent(AIProvider.self, forKey: .activeCloudPlatform) {
-            activeCloudPlatform = active.isLocal ? nil : active
+        if container.contains(.activeCloudPlatform), (try? container.decodeNil(forKey: .activeCloudPlatform)) != true {
+            // A service this version does not know: none, rather than sending pictures to another one.
+            let active = stored(.activeCloudPlatform).flatMap(AIProvider.init(rawValue:))
+            activeCloudPlatform = active?.isLocal == true ? nil : active
         } else if let legacySelectedRaw {
             if legacySelectedRaw == "joytag" {
                 activeCloudPlatform = nil
@@ -370,12 +476,17 @@ struct AIPreference: Codable, Equatable {
 
         skipImplausibleCaptureDates = try container.decodeIfPresent(Bool.self, forKey: .skipImplausibleCaptureDates) ?? true
         examples = try container.decodeIfPresent([AITaggingExample].self, forKey: .examples) ?? []
+        // A value this version cannot read means the default folder, and must not make the whole file unreadable.
+        let folder = (try? container.decodeIfPresent(String.self, forKey: .modelsFolder)).flatMap { $0 }
+        modelsFolder = folder?.isEmpty == true ? nil : folder
+        clipSpeeds = (try? container.decodeIfPresent([String: ClipSpeed].self, forKey: .clipSpeeds)).flatMap { $0 } ?? [:]
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(localAIEnabled, forKey: .localAIEnabled)
-        try container.encode(localAIScheme, forKey: .localAIScheme)
+        try container.encode(LocalAIScheme.appleVision, forKey: .localAIScheme)
+        try container.encode(localAIScheme, forKey: .localAIModel)
         if let activeCloudPlatform {
             try container.encode(activeCloudPlatform, forKey: .activeCloudPlatform)
         }
@@ -390,6 +501,10 @@ struct AIPreference: Codable, Equatable {
         try container.encode(skipImplausibleCaptureDates, forKey: .skipImplausibleCaptureDates)
         if !examples.isEmpty {
             try container.encode(examples, forKey: .examples)
+        }
+        try container.encodeIfPresent(modelsFolder, forKey: .modelsFolder)
+        if !clipSpeeds.isEmpty {
+            try container.encode(clipSpeeds, forKey: .clipSpeeds)
         }
     }
 

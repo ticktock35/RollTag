@@ -29,6 +29,7 @@ struct SidebarView: View {
                             warehouseRow(warehouse)
                                 .tag(SidebarSelection.warehouse(warehouse.id))
                                 .contextMenu {
+                                    aiFolderMenu(warehouse: warehouse, folder: "")
                                     itineraryFolderMenu(warehouse: warehouse, folder: "")
                                     gpxFolderMenu(warehouse: warehouse, folder: "")
                                     ejectMenu(warehouse: warehouse)
@@ -51,6 +52,7 @@ struct SidebarView: View {
                             .tag(SidebarSelection.warehouseFolder(warehouse.id, node.relativePath))
                             .help(node.relativePath)
                             .contextMenu {
+                                aiFolderMenu(warehouse: warehouse, folder: node.relativePath)
                                 itineraryFolderMenu(warehouse: warehouse, folder: node.relativePath)
                                 gpxFolderMenu(warehouse: warehouse, folder: node.relativePath)
                             }
@@ -195,6 +197,17 @@ struct SidebarView: View {
             model.requestDeleteItinerary(warehouseID: warehouse.id, itineraryID: itinerary.id)
         }
         .disabled(!model.canDeleteItinerary(warehouseID: warehouse.id))
+    }
+
+    @ViewBuilder
+    private func aiFolderMenu(warehouse: WarehouseRuntime, folder: String) -> some View {
+        if warehouse.isOnline, model.preference.ai.localAIEnabled, model.preference.ai.localAIScheme.isQwen {
+            Button(String(localized: "clip.folder.menu")) {
+                model.tagFolderWithAI(warehouseID: warehouse.id, folder: folder)
+            }
+            .disabled(!model.canPlanClipTagging)
+            Divider()
+        }
     }
 
     @ViewBuilder

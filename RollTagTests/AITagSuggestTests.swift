@@ -180,4 +180,30 @@ final class AITagSuggestTests: XCTestCase {
         XCTAssertEqual(AITagSuggest.pythonRound(3.5), 4)
         XCTAssertEqual(AITagSuggest.pythonRound(5), 5)
     }
+
+    /// These are shown to the user as they are.
+    func testErrorsAreInWords() {
+        var texts = [AITagError.missingAPIKey, .missingFrames, .unsupportedProvider].map(\.localizedDescription)
+        texts.append(AITagSuggest.httpErrorMessage(status: 503, body: ""))
+        texts.append(AITagSuggest.geminiError([:]))
+        for body in [["promptFeedback": ["blockReason": "SAFETY"]], [:]] as [[String: Any]] {
+            XCTAssertThrowsError(try AITagSuggest.geminiText(from: body)) { texts.append($0.localizedDescription) }
+        }
+        XCTAssertThrowsError(try AITagSuggest.openaiText(from: [:])) { texts.append($0.localizedDescription) }
+        XCTAssertEqual(texts.count, 8)
+        for text in texts {
+            XCTAssertNil(text.range(of: "[a-z]_[a-z0-9]|[a-z]\\.[a-zA-Z]", options: .regularExpression), text)
+        }
+        XCTAssertTrue(texts[3].contains("503"))
+        XCTAssertTrue(texts[5].contains("SAFETY"))
+    }
+
+    /// Also when a photo has a place that was never looked up.
+    @MainActor
+    func testTestsNeverAskApplesGeocoder() async {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("rolltag-geo-\(UUID().uuidString)")
+        let name = await PlaceNameLookup(homeDirectory: home).placeName(latitude: 0.5, longitude: 0.5)
+        XCTAssertNil(name)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.path))
+    }
 }

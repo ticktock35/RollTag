@@ -1,6 +1,15 @@
 import Foundation
 
 enum SearchService {
+    /// For matching a year token against the capture date. One calendar for all records; building a
+    /// DateFormatter per record and token dominated search time.
+    private static let yearCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        calendar.timeZone = .autoupdatingCurrent
+        return calendar
+    }()
+
     struct Context: Equatable {
         var warehouseName: String
         var warehousePath: String
@@ -51,12 +60,14 @@ enum SearchService {
         items: [(Footage, Context)],
         catalog: TagCatalog,
         locale: String = TagCatalogLoader.localeID(),
-        glossary: KeywordGlossary = .empty
+        glossary: KeywordGlossary = .empty,
+        isCancelled: () -> Bool = { false }
     ) -> [ScoredFootage] {
         let tokens = expandSearchTokens(tokenize(query), catalog: catalog, glossary: glossary)
         var scored: [ScoredFootage] = []
 
         for (footage, context) in items {
+            if isCancelled() { return [] }
             if footage.status == .available, !context.isOnline { continue }
             let value = tokens.isEmpty ? 1.0 : score(footage: footage, tokens: tokens, catalog: catalog, locale: locale)
             if !tokens.isEmpty, value <= 0 { continue }
@@ -180,18 +191,30 @@ enum SearchService {
             }
         }
 
+        if best < 60, let description = footage.aiDescription, mentions(description, token) { best = 60 }
         if footage.filename.lowercased().contains(token) { best = max(best, 30) }
         if footage.relativePath.lowercased().contains(token) { best = max(best, 20) }
         if footage.userNotes.lowercased().contains(token) { best = max(best, 15) }
 
-        if let captured = footage.capturedAt {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy"
-            if formatter.string(from: captured) == token { best = max(best, 25) }
+        if best < 25, let captured = footage.capturedAt,
+           token.count >= 4, token.utf8.allSatisfy({ (0x30...0x39).contains($0) }) {
+            // Same as formatting the date with "yyyy": four digits or more, zero padded, in the Mac's time zone.
+            let year = String(yearCalendar.component(.year, from: captured))
+            let padded = String(repeating: "0", count: max(0, 4 - year.count)) + year
+            if padded == token { best = 25 }
         }
 
         return best
+    }
+
+    /// Chinese is searched as it is written; English by whole words, so "cat" does not find "education".
+    private static func mentions(_ description: AIDescription, _ token: String) -> Bool {
+        guard token.utf8.allSatisfy({ $0 < 0x80 }) else { return description.zh.lowercased().contains(token) }
+        let words = description.en.lowercased().split { !$0.isLetter && !$0.isNumber }
+        if words.contains(where: { $0 == token || $0 == token + "s" }) { return true }
+        // Words on a sign, kept in Latin letters in the Chinese sentence, or several words at once.
+        return token.count >= 4 && (description.zh.lowercased().contains(token)
+            || token.contains(" ") && description.en.lowercased().contains(token))
     }
 
     private static func applyPhashNudge(_ items: [ScoredFootage]) -> [ScoredFootage] {

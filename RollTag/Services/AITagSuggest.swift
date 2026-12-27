@@ -9,11 +9,11 @@ enum AITagError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .missingAPIKey:
-            "missing_api_key"
+            String(localized: "ai.missingKey")
         case .missingFrames:
-            "missing_frames"
+            String(localized: "ai.noFrames")
         case .unsupportedProvider:
-            "unsupported_provider"
+            String(localized: "ai.error.unsupportedProvider")
         case .requestFailed(let message):
             message
         }
@@ -217,19 +217,21 @@ enum AITagSuggest {
                 return String(message.prefix(300))
             }
         }
-        return "http_\(status)"
+        return String(format: String(localized: "ai.error.http"), locale: .current, status)
     }
 
     static func geminiError(_ data: [String: Any]) -> String {
         if let error = data["error"] as? [String: Any], let message = error["message"] as? String, !message.isEmpty {
             return String(message.prefix(200))
         }
-        return "empty_gemini_response"
+        return String(localized: "ai.error.emptyAnswer")
     }
 
     static func geminiText(from data: [String: Any]) throws -> String {
         if let blocked = (data["promptFeedback"] as? [String: Any])?["blockReason"] as? String, !blocked.isEmpty {
-            throw AITagError.requestFailed("gemini_blocked:\(blocked)")
+            throw AITagError.requestFailed(
+                String(format: String(localized: "ai.error.blocked"), locale: .current, blocked)
+            )
         }
         let candidates = data["candidates"] as? [[String: Any]] ?? []
         guard let first = candidates.first else {
@@ -238,7 +240,7 @@ enum AITagSuggest {
         let parts = (first["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
         let texts = parts.compactMap { $0["text"] as? String }.filter { !$0.isEmpty }
         guard let text = texts.first else {
-            throw AITagError.requestFailed("empty_gemini_response")
+            throw AITagError.requestFailed(String(localized: "ai.error.emptyAnswer"))
         }
         return text
     }
@@ -246,7 +248,7 @@ enum AITagSuggest {
     static func openaiText(from data: [String: Any]) throws -> String {
         let choices = data["choices"] as? [[String: Any]] ?? []
         guard let first = choices.first else {
-            throw AITagError.requestFailed("empty_openai_response")
+            throw AITagError.requestFailed(String(localized: "ai.error.emptyAnswer"))
         }
         return ((first["message"] as? [String: Any])?["content"] as? String) ?? ""
     }

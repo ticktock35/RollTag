@@ -210,6 +210,7 @@
         { "id": "city", "names": { "zh-Hant": "城市", "en": "City" } },
         { "id": "street", "names": { "zh-Hant": "街道", "en": "Street" } },
         { "id": "indoor", "names": { "zh-Hant": "室內", "en": "Indoor" } },
+        { "id": "outdoor", "names": { "zh-Hant": "戶外", "en": "Outdoor" } },
         { "id": "home", "names": { "zh-Hant": "家", "en": "Home" } },
         { "id": "nature", "names": { "zh-Hant": "自然", "en": "Nature" } },
         { "id": "forest", "names": { "zh-Hant": "森林", "en": "Forest" } },

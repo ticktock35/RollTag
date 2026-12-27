@@ -116,6 +116,24 @@ struct TagAssignment: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// What a local model wrote about a photo or video.
+struct AIDescription: Hashable, Sendable {
+    var zh: String
+    /// Empty when there is none.
+    var en: String
+    var model: String
+    var promptVersion: Int
+    var createdAt: Date
+
+    func text(locale: String) -> String { locale == "en" && !en.isEmpty ? en : zh }
+
+    /// Made by 4B or 2B with a prompt that is still good enough: only done again when the user asks for it.
+    var isCurrent: Bool {
+        promptVersion >= ClipPrompt.oldestCurrentVersion
+            && LocalAIScheme.allCases.contains { $0.isQwen && $0.defaultModel == model }
+    }
+}
+
 struct Footage: Identifiable, Hashable {
     var id: UUID
     var warehouseID: UUID
@@ -142,6 +160,7 @@ struct Footage: Identifiable, Hashable {
     var longitude: Double? = nil
     var altitude: Double? = nil
     var gpsSource: GPSSource? = nil
+    var aiDescription: AIDescription? = nil
 
     var directoryPath: String {
         let dir = (relativePath as NSString).deletingLastPathComponent

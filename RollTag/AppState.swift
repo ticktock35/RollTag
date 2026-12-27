@@ -69,6 +69,38 @@ struct DuplicateKeepRequest: Equatable {
     var otherCount: Int
 }
 
+/// A change of the models folder that is possible but not made yet.
+struct LocalModelsChange: Equatable {
+    /// What goes into config.json. Nil is the default folder.
+    var customPath: String?
+    /// Resolved folders.
+    var from: String
+    var to: String
+    /// Known models in the old place, and the size of their files.
+    var models: [LocalModelSpec]
+    var bytes: Int64
+}
+
+struct LocalModelsNotice: Equatable {
+    var text: String
+    var isError: Bool
+}
+
+/// Why the models folder cannot change right now.
+enum LocalModelsBlock: Equatable {
+    case downloading
+    case moving
+    case tagging
+
+    var message: String {
+        switch self {
+        case .downloading: return String(localized: "models.block.downloading")
+        case .moving: return String(localized: "models.block.moving")
+        case .tagging: return String(localized: "models.block.tagging")
+        }
+    }
+}
+
 struct MissingLocalModelPrompt: Identifiable, Equatable {
     var id: String { scheme.rawValue }
     let scheme: LocalAIScheme
@@ -165,6 +197,15 @@ final class AppModel {
     var pendingAIConfirmation = false
     var localAIDownloadProgress: [LocalAIScheme: Double] = [:]
     var localAIDownloadError: [LocalAIScheme: String] = [:]
+    /// Models folder and what is in it, as last looked at. Refreshed when disks come and go.
+    private(set) var localAIModels: LocalAIModelsStatus
+    /// Waiting for 搬過去 / 只改位置 / 取消.
+    var pendingModelsChange: LocalModelsChange?
+    /// The models move under way, and how far it is (0…1).
+    private(set) var activeModelsMove: LocalModelsChange?
+    private(set) var modelsMoveProgress = 0.0
+    /// Outcome of the last change of the models folder, shown under its row in Settings.
+    private(set) var modelsFolderNotice: LocalModelsNotice?
     var missingLocalModelPrompt: MissingLocalModelPrompt?
     var folderTimeOffsetPrompt: FolderTimeOffsetPrompt?
     var itineraryRenamePrompt: ItineraryRenamePrompt?
@@ -179,8 +220,19 @@ final class AppModel {
     @ObservationIgnored private var itineraryMapRegionDraftID: UUID?
     private var pendingAINovelTags: [UUID: [TagAssignment]] = [:]
     private var pendingAIBeforeKeys: [UUID: Set<String>] = [:]
-    private var pendingAIReplacedTags: [UUID: [TagAssignment]] = [:]
-    private var aiStopRequested = false
+    /// What the tagging pass that waits for confirmation wrote. Cancelling undoes it.
+    private var pendingAIBatch: AIBatch?
+    /// Waiting for 開始: which clips, how long it will take.
+    var clipPlan: ClipTaggingPlan?
+    /// The local model is going through clips.
+    var clipRun: ClipTaggingRun?
+    var clipSummary: ClipTaggingSummary?
+    /// The clip being described right now, so stopping does not have to wait for it.
+    @ObservationIgnored var clipTask: Task<ClipDescription, Error>?
+    /// What 「復原這一批」 takes back: the newest batch in the connected warehouses.
+    private(set) var latestAIBatch: AIBatch?
+    var pendingBatchUndo: AIBatch?
+    var aiStopRequested = false
     var capturingShortcut: ShortcutAction?
     var shortcutCaptureMessage = ""
     var isPinningItineraryLocation = false
@@ -196,6 +248,7 @@ final class AppModel {
     private(set) var manuallyEjected: [UUID: ReleasedWarehouse] = [:]
     let playback = PreviewPlayback()
     let waveforms = AudioWaveformController()
+    let mcp: MCPController
 
     let catalog: TagCatalog
 
@@ -203,9 +256,16 @@ final class AppModel {
 
     private let store: PreferenceStore
     private let aiTags = AITagClient()
-    private let placeLookup = PlaceNameLookup()
+    let placeLookup: PlaceNameLookup
+    private let modelVolumes: LocalModelVolumes
+    private let modelInstaller: LocalAIInstaller
+    private let modelFreeSpace: @Sendable (String) -> Int64?
+    let clipAnswer: ClipDescriber.Answer
+    private var modelsMoveTask: Task<Void, Never>?
+    /// Entered while a move writes files, so quitting can wait for it to clean up.
+    private let modelsMoveFiles = DispatchGroup()
     private let volumeMonitor = VolumeMonitor()
-    private var databases: [UUID: WarehouseDatabase] = [:]
+    var databases: [UUID: WarehouseDatabase] = [:]
     /// Warehouses whose files RollTag is letting go of for an eject in progress. Treated as offline.
     private var ejectingWarehouseIDs: Set<UUID> = []
     /// Shown as offline for an eject, but scans may still be finishing: keep the database open until they stop.
@@ -215,7 +275,7 @@ final class AppModel {
     /// Eject status (done, still scanning) that scans finishing in other warehouses must not wipe.
     private var stickyStatusMessage: String?
     /// Footage the running AI tagging pass works on. Empty when AI tagging is idle.
-    private var aiTaggingFootageIDs: Set<UUID> = []
+    var aiTaggingFootageIDs: Set<UUID> = []
     private let ejectAbortFlags = WarehouseAbortFlags()
     private var securityScopes: [UUID: URL] = [:]
     private var lastProgressPublish: TimeInterval = 0
@@ -232,9 +292,77 @@ final class AppModel {
     private var statusHintToken = UUID()
     private var lastInputSourceHintAt = Date.distantPast
 
-    init(store: PreferenceStore = PreferenceStore(), catalog: TagCatalog = TagCatalogLoader.load()) {
+    init(
+        store: PreferenceStore = PreferenceStore(),
+        catalog: TagCatalog = TagCatalogLoader.load(),
+        mcp: MCPController? = nil,
+        modelVolumes: LocalModelVolumes = .live,
+        modelInstaller: LocalAIInstaller = .shared,
+        modelFreeSpace: @escaping @Sendable (String) -> Int64? = { LocalModelsMover.freeSpace(at: $0) },
+        clipAnswer: @escaping ClipDescriber.Answer = {
+            try await QwenVisionEngine.shared.answer(prompt: $0, images: $1, model: $2)
+        }
+    ) {
         self.store = store
         self.catalog = catalog
+        self.mcp = mcp ?? MCPController()
+        self.placeLookup = PlaceNameLookup(homeDirectory: store.homeDirectory)
+        self.modelVolumes = modelVolumes
+        self.modelInstaller = modelInstaller
+        self.modelFreeSpace = modelFreeSpace
+        self.clipAnswer = clipAnswer
+        self.localAIModels = LocalAIStore(home: store.modelsHome, volumes: modelVolumes).status()
+    }
+
+    // MARK: - MCP (read-only access for AI apps)
+
+    /// What the MCP tools may see right now: allowed warehouses that are online and not ejected or being ejected.
+    func mcpSnapshot() -> MCPSnapshot {
+        let settings = preference.mcp
+        guard settings.enabled else { return .disabled }
+        let visible = warehouses.filter { warehouse in
+            guard settings.allowedWarehouseIDs.contains(warehouse.id), warehouse.isOnline,
+                  let item = preference.warehouses.first(where: { $0.id == warehouse.id }),
+                  item.path == warehouse.preference.path
+            else { return false }
+            return isAvailable(item)
+        }
+        return MCPSnapshot(
+            enabled: true,
+            shareGPS: settings.shareGPS,
+            warehouses: visible,
+            catalog: catalog,
+            glossary: preference.glossary,
+            hiddenRoots: preference.warehouses
+                .filter { item in !visible.contains { $0.id == item.id } }
+                .map(\.path)
+        )
+    }
+
+    func syncMCPServer() {
+        mcp.sync(enabled: preference.mcp.enabled) { [weak self] in
+            self?.mcpSnapshot() ?? .disabled
+        }
+    }
+
+    func updateMCPEnabled(_ on: Bool) {
+        preference.mcp.enabled = on
+        persistPreference()
+        syncMCPServer()
+    }
+
+    func updateMCPAllowed(_ allowed: Bool, warehouseID: UUID) {
+        if allowed {
+            preference.mcp.allowedWarehouseIDs.insert(warehouseID)
+        } else {
+            preference.mcp.allowedWarehouseIDs.remove(warehouseID)
+        }
+        persistPreference()
+    }
+
+    func updateMCPShareGPS(_ on: Bool) {
+        preference.mcp.shareGPS = on
+        persistPreference()
     }
 
     func selectLibrarySort(_ sort: LibrarySort) {
@@ -566,7 +694,8 @@ final class AppModel {
             statusMessage = error.localizedDescription
         }
         refreshOnlineState()
-        LocalAIStore.cleanupLegacyJoyTagIfNeeded()
+        localAIStore.cleanupLegacyJoyTag()
+        refreshLocalAIModels()
         reloadFootage()
         volumeMonitor.start { [weak self] event in
             Task { @MainActor in
@@ -582,6 +711,7 @@ final class AppModel {
                     )
                 }
                 self.refreshOnlineState()
+                self.refreshLocalAIModels()
                 self.reloadFootage()
                 if Date() < self.suppressVolumeReconcileUntil { return }
                 await self.reconcileOnlineWarehouses()
@@ -593,11 +723,19 @@ final class AppModel {
         installPlaybackKeys()
         refreshAttachedDisplays()
         installScreenObserver()
+        syncMCPServer()
     }
 
     func stop() {
+        mcp.stop()
         volumeMonitor.stop()
         aiTags.cancelInFlightSuggest()
+        clipTask?.cancel()
+        if let modelsMoveTask {
+            // Give the move a moment to remove what it has written so far.
+            modelsMoveTask.cancel()
+            _ = modelsMoveFiles.wait(timeout: .now() + 5)
+        }
         removePlaybackKeys()
         removeScreenObserver()
         playback.unload()
@@ -784,12 +922,11 @@ final class AppModel {
     /// warehouse's clips. AI work in other warehouses is left alone.
     private func ejectRefusal(_ warehouse: WarehouseRuntime) -> String? {
         let name = warehouse.preference.name
-        let aiTagging = isBusy && !aiTaggingFootageIDs.isEmpty
-        if isBusy, !aiTagging {
+        if isBusy, !isAITagging {
             return String(format: String(localized: "warehouse.eject.busy"), locale: .current, name)
         }
         let warehouseOf: (UUID) -> UUID? = { [self] id in footage(id: id)?.warehouseID }
-        let pendingIDs = Set(pendingAINovelTags.keys).union(pendingAIReplacedTags.keys).union(pendingAIBeforeKeys.keys)
+        let pendingIDs = Set(pendingAINovelTags.keys).union(pendingAIBeforeKeys.keys)
         let block = WarehouseEject.aiBlock(
             ejected: [warehouse.id],
             runningWarehouseIDs: aiTaggingFootageIDs.compactMap(warehouseOf),
@@ -898,7 +1035,10 @@ final class AppModel {
             if candidate.id == warehouseID { candidate.volume = volume.key }
             return candidate
         }
+        let modelsInUse = modelVolumesInUse().contains { $0.matches(volume.key) }
         switch WarehouseEject.result(target: warehouseID, candidates: candidates) {
+        case .safeToEjectInFinder where modelsInUse:
+            message = String(format: String(localized: "warehouse.eject.doneModels"), locale: .current, name)
         case .safeToEjectInFinder:
             message = String(format: String(localized: "warehouse.eject.done"), locale: .current, name)
         case .siblingsStillOnline(let siblings):
@@ -907,7 +1047,8 @@ final class AppModel {
                 quote: String(localized: "warehouse.eject.nameQuote"),
                 separator: String(localized: "warehouse.eject.nameSeparator")
             )
-            message = String(format: String(localized: "warehouse.eject.doneSiblings"), locale: .current, name, names)
+            let siblingsText = String(format: String(localized: "warehouse.eject.doneSiblings"), locale: .current, name, names)
+            message = modelsInUse ? siblingsText + "\n" + String(localized: "warehouse.eject.modelsNote") : siblingsText
         }
         setStickyStatus(message, seconds: Self.ejectStatusSeconds)
     }
@@ -1037,6 +1178,10 @@ final class AppModel {
         if let path {
             bookmark = store.bookmark(for: URL(fileURLWithPath: path))
         }
+        if let path, preference.warehouses.first(where: { $0.id == id })?.path != path {
+            // A different folder was never allowed for AI apps; the user turns it on again.
+            preference.mcp.allowedWarehouseIDs.remove(id)
+        }
         preference = store.updateWarehouse(id: id, name: name, path: path, bookmark: bookmark, in: preference)
         persistPreference()
         refreshOnlineState()
@@ -1050,7 +1195,9 @@ final class AppModel {
         persistPreference()
     }
 
+    /// Takes effect with the next tagging run. The running one keeps the model it started with.
     func updateLocalAIScheme(_ scheme: LocalAIScheme) {
+        guard LocalAIScheme.allCases.contains(scheme), !isAITagging else { return }
         preference = store.updateLocalAIScheme(scheme, in: preference)
         persistPreference()
     }
@@ -1064,23 +1211,38 @@ final class AppModel {
         onCompletion: (@MainActor () -> Void)? = nil
     ) {
         guard localAIDownloadProgress[scheme] == nil else { return }
+        refreshLocalAIModels()
+        if activeModelsMove != nil {
+            showTemporaryStatus(LocalModelsBlock.moving.message)
+            return
+        }
+        if let disk = localAIModels.location.missingDisk {
+            showTemporaryStatus(LocalModelsError.diskMissing(disk).localizedDescription)
+            return
+        }
+        pendingModelsChange = nil
         localAIDownloadProgress[scheme] = 0.0
         localAIDownloadError[scheme] = nil
+        let modelStore = localAIStore
         Task {
             do {
-                try await LocalAIInstaller.shared.ensureInstalled(scheme: scheme) { fraction in
+                try await modelInstaller.ensureInstalled(scheme: scheme, store: modelStore) { fraction in
                     Task { @MainActor in
+                        // A late report must not make a finished download look like a running one.
+                        guard self.localAIDownloadProgress[scheme] != nil else { return }
                         self.localAIDownloadProgress[scheme] = fraction
                     }
                 }
                 Task { @MainActor in
                     self.localAIDownloadProgress.removeValue(forKey: scheme)
                     self.localAIDownloadError.removeValue(forKey: scheme)
+                    self.refreshLocalAIModels()
                     onCompletion?()
                 }
             } catch {
                 Task { @MainActor in
                     self.localAIDownloadProgress.removeValue(forKey: scheme)
+                    self.refreshLocalAIModels()
                     if !(error is CancellationError) {
                         self.localAIDownloadError[scheme] = error.localizedDescription
                         self.showTemporaryStatus(error.localizedDescription)
@@ -1092,7 +1254,7 @@ final class AppModel {
 
     func cancelLocalAIDownload(_ scheme: LocalAIScheme) {
         Task {
-            await LocalAIInstaller.shared.cancel(scheme: scheme)
+            await modelInstaller.cancel(scheme: scheme)
             await MainActor.run {
                 self.localAIDownloadProgress.removeValue(forKey: scheme)
                 self.localAIDownloadError.removeValue(forKey: scheme)
@@ -1100,15 +1262,258 @@ final class AppModel {
         }
     }
 
+    var isAITagging: Bool { isBusy && !aiTaggingFootageIDs.isEmpty }
+
     func deleteLocalAIModel(_ scheme: LocalAIScheme) {
+        guard let spec = LocalAIStore.spec(for: scheme) else { return }
+        guard !isAITagging else {
+            showTemporaryStatus(String(localized: "models.delete.tagging"))
+            return
+        }
+        guard activeModelsMove == nil else {
+            showTemporaryStatus(LocalModelsBlock.moving.message)
+            return
+        }
+        defer { refreshLocalAIModels() }
         do {
-            try LocalAIStore.deleteModel(scheme: scheme)
+            let kept = try localAIStore.delete(spec)
             localAIDownloadProgress.removeValue(forKey: scheme)
             localAIDownloadError.removeValue(forKey: scheme)
-            showTemporaryStatus(String(localized: "settings.ai.local.deleted"))
+            showTemporaryStatus(
+                kept.map { String(format: String(localized: "settings.ai.local.deletedKept"), locale: .current, $0) }
+                    ?? String(localized: "settings.ai.local.deleted")
+            )
         } catch {
             showTemporaryStatus(error.localizedDescription)
         }
+    }
+
+    // MARK: - Models folder
+
+    var localAIStore: LocalAIStore {
+        LocalAIStore(home: store.modelsHome, customPath: preference.ai.modelsFolder, volumes: modelVolumes)
+    }
+
+    func refreshLocalAIModels() {
+        let next = localAIStore.status()
+        guard next != localAIModels else { return }
+        // "Connect the disk" and the like stop being true once the disk is there.
+        if next.location != localAIModels.location { modelsFolderNotice = nil }
+        localAIModels = next
+    }
+
+    /// The models folder stays where it is while something reads or writes it.
+    var modelsFolderBlock: LocalModelsBlock? {
+        if activeModelsMove != nil { return .moving }
+        if !localAIDownloadProgress.isEmpty { return .downloading }
+        if isAITagging { return .tagging }
+        return nil
+    }
+
+    func chooseModelsFolder() {
+        guard modelsFolderBlock == nil else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.prompt = String(localized: "models.folder.choosePrompt")
+        panel.message = String(localized: "models.folder.chooseMessage")
+        if case .ready(let url) = localAIModels.location { panel.directoryURL = url }
+        if panel.runModal() == .OK, let url = panel.url {
+            requestModelsFolder(url)
+        }
+    }
+
+    func revealModelsFolder() {
+        refreshLocalAIModels()
+        switch localAIModels.location {
+        case .ready(let url):
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .notCreated(let url):
+            NSWorkspace.shared.open(URL(fileURLWithPath: LocalModelPath.nearestExisting(url.path)))
+        case .diskMissing(let disk, _):
+            modelsFolderNotice = LocalModelsNotice(
+                text: LocalModelsError.diskMissing(disk).localizedDescription, isError: true
+            )
+        }
+    }
+
+    /// Checks a new models folder (nil: back to the default). Changes the setting right away when there is nothing
+    /// to move, otherwise leaves the question in `pendingModelsChange`.
+    func requestModelsFolder(_ chosen: URL?) {
+        pendingModelsChange = nil
+        modelsFolderNotice = nil
+        if let block = modelsFolderBlock {
+            modelsFolderNotice = LocalModelsNotice(text: block.message, isError: true)
+            return
+        }
+        let current = localAIStore
+        let from = current.location().url.path
+        do {
+            let to: String
+            if let chosen {
+                to = try current.checkedFolder(for: chosen, warehouses: preference.warehouses)
+            } else {
+                to = try current.checkedDefaultFolder(warehouses: preference.warehouses)
+            }
+            // Picking the default folder, or what it links to, is the default.
+            let isDefault = chosen == nil || LocalModelPath.isSame(to, current.defaultRoot.path)
+            var movable = current.movableModels()
+            // Asked only when there is something to move: it may write a probe file into both folders.
+            if !movable.models.isEmpty, try current.isSamePlace(from, to) { movable = ([], 0) }
+            let change = LocalModelsChange(
+                customPath: isDefault ? nil : to, from: from, to: to, models: movable.models, bytes: movable.bytes
+            )
+            if change.models.isEmpty {
+                changeModelsFolder(change)
+            } else {
+                pendingModelsChange = change
+            }
+        } catch {
+            modelsFolderNotice = LocalModelsNotice(text: error.localizedDescription, isError: true)
+        }
+    }
+
+    /// 「只改位置」: files stay where they are.
+    func changeModelsFolder(_ change: LocalModelsChange) {
+        pendingModelsChange = nil
+        if let block = modelsFolderBlock {
+            modelsFolderNotice = LocalModelsNotice(text: block.message, isError: true)
+            return
+        }
+        let text: String
+        if !change.models.isEmpty {
+            text = String(format: String(localized: "models.folder.changedLeft"), locale: .current, change.from)
+        } else if let disk = localAIStore.location().missingDisk, !LocalModelPath.isSame(change.from, change.to) {
+            text = String(format: String(localized: "models.folder.changedOldMissing"), locale: .current, disk)
+        } else {
+            text = String(localized: "models.folder.changed")
+        }
+        do {
+            try saveModelsFolder(change)
+            modelsFolderNotice = LocalModelsNotice(text: text, isError: false)
+        } catch {
+            modelsFolderNotice = LocalModelsNotice(text: error.localizedDescription, isError: true)
+        }
+    }
+
+    /// 「搬過去」. The setting only changes once everything is verified in the new place.
+    func moveModels(_ change: LocalModelsChange) {
+        pendingModelsChange = nil
+        if let block = modelsFolderBlock {
+            modelsFolderNotice = LocalModelsNotice(text: block.message, isError: true)
+            return
+        }
+        modelsFolderNotice = nil
+        modelsMoveProgress = 0
+        activeModelsMove = change
+        modelsMoveTask = Task { await runModelsMove(change) }
+    }
+
+    func cancelModelsMove() {
+        modelsMoveTask?.cancel()
+    }
+
+    /// For tests: returns when no move is running.
+    func waitForModelsMove() async {
+        await modelsMoveTask?.value
+    }
+
+    private func runModelsMove(_ change: LocalModelsChange) async {
+        let mover = LocalModelsMover(
+            from: change.from, to: change.to, models: change.models, store: localAIStore, freeSpace: modelFreeSpace
+        )
+        let files = modelsMoveFiles
+        files.enter()
+        let worker = Task.detached(priority: .userInitiated) { () throws -> LocalModelsMover.Receipt in
+            defer { files.leave() }
+            return try mover.copy { fraction in
+                Task { @MainActor in
+                    guard self.activeModelsMove == change else { return }
+                    self.modelsMoveProgress = max(self.modelsMoveProgress, fraction)
+                }
+            }
+        }
+        var notice: LocalModelsNotice
+        do {
+            let receipt = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            do {
+                try Task.checkCancellation()
+                try saveModelsFolder(change)
+            } catch {
+                await Task.detached { mover.undo(receipt) }.value
+                throw error
+            }
+            let left = await Task.detached { mover.removeSources(receipt) }.value
+            let separator = String(localized: "warehouse.eject.nameSeparator")
+            // Nothing copied: both places turned out to show the same files.
+            var lines = [String(localized: receipt.sources.isEmpty ? "models.folder.changed" : "models.move.done")]
+            if !left.files.isEmpty {
+                let files = left.files.joined(separator: separator)
+                lines = [String(format: String(localized: "models.move.doneLeft"), locale: .current, files)]
+            }
+            if !left.partials.isEmpty {
+                let partials = left.partials.joined(separator: separator)
+                lines.append(String(format: String(localized: "models.move.keptPartial"), locale: .current, partials))
+            }
+            if !left.folders.isEmpty {
+                let folders = left.folders.joined(separator: separator)
+                lines.append(String(format: String(localized: "models.move.keptOwn"), locale: .current, folders))
+            }
+            notice = LocalModelsNotice(text: lines.joined(separator: "\n"), isError: false)
+        } catch is CancellationError {
+            notice = LocalModelsNotice(text: String(localized: "models.move.cancelled"), isError: false)
+        } catch {
+            notice = LocalModelsNotice(
+                text: String(format: String(localized: "models.move.failed"), locale: .current, error.localizedDescription),
+                isError: true
+            )
+        }
+        activeModelsMove = nil
+        modelsMoveTask = nil
+        refreshLocalAIModels()
+        modelsFolderNotice = notice
+        showTemporaryStatus(notice.text)
+    }
+
+    /// Writes the setting, making a `RollTagModels` folder picked by its disk. On failure nothing has changed.
+    private func saveModelsFolder(_ change: LocalModelsChange) throws {
+        var made: [String] = []
+        if change.customPath != nil {
+            made = try localAIStore.createFolders(change.to)
+        }
+        var next = preference
+        next.ai.modelsFolder = change.customPath
+        do {
+            try store.save(next)
+        } catch {
+            made.reversed().forEach { rmdir($0) }
+            throw error
+        }
+        preference = next
+        refreshLocalAIModels()
+    }
+
+    /// Volumes a running download or move may still have model files open on. Otherwise RollTag holds none there.
+    private func modelVolumesInUse() -> [VolumeKey] {
+        var folders: [String] = []
+        if let move = activeModelsMove { folders += [move.from, move.to] }
+        if !localAIDownloadProgress.isEmpty || clipRun != nil { folders.append(localAIStore.location().url.path) }
+        return folders.compactMap {
+            WarehouseEject.volume(for: URL(fileURLWithPath: LocalModelPath.nearestExisting($0)))?.key
+        }
+    }
+
+    /// The disk with the models was connected (or not) while the prompt was open: look again.
+    func retryMissingModelPrompt() {
+        guard let prompt = missingLocalModelPrompt else { return }
+        missingLocalModelPrompt = nil
+        Task { await tagWithAI(ids: prompt.targetIDs, requireConfirmation: prompt.requireConfirmation) }
     }
 
     func downloadAndTagWithMissingModel() {
@@ -1280,6 +1685,7 @@ final class AppModel {
             unblockThumbnails(id)
         }
         preference = store.removeWarehouse(id: id, from: preference)
+        preference.mcp.allowedWarehouseIDs.remove(id)
         releaseFiles(of: id)
         persistPreference()
         refreshOnlineState()
@@ -2192,7 +2598,7 @@ final class AppModel {
     }
 
     var showsAIStopButton: Bool {
-        isBusy && scanProgress?.phase == .tagging && AITaggingStop.offersStop(total: scanProgress?.total ?? 0)
+        clipRun != nil || isBusy && scanProgress?.phase == .tagging && AITaggingStop.offersStop(total: scanProgress?.total ?? 0)
     }
 
     var canStopAITagging: Bool {
@@ -2263,12 +2669,21 @@ final class AppModel {
 
         if !skipLocalAI && preference.ai.localAIEnabled {
             let activeScheme = overrideScheme ?? preference.ai.localAIScheme
-            if activeScheme != .appleVision && !LocalAIStore.isInstalled(scheme: activeScheme) {
+            refreshLocalAIModels()
+            if activeScheme != .appleVision, activeModelsMove != nil {
+                showTemporaryStatus(String(localized: "models.move.tagLater"))
+                return
+            }
+            if !localAIModels.isInstalled(activeScheme) {
                 missingLocalModelPrompt = MissingLocalModelPrompt(
                     scheme: activeScheme,
                     targetIDs: ids,
                     requireConfirmation: requireConfirmation
                 )
+                return
+            }
+            if activeScheme.isQwen {
+                planClipTagging(ids: ids, scheme: activeScheme)
                 return
             }
         }
@@ -2310,7 +2725,8 @@ final class AppModel {
         var lastResult = ""
         pendingAINovelTags = [:]
         pendingAIBeforeKeys = [:]
-        pendingAIReplacedTags = [:]
+        let batch = AIBatch(model: routes.first?.model ?? "")
+        pendingAIBatch = batch
 
         for (index, footage) in items.enumerated() {
             if shouldStopAITagging {
@@ -2363,8 +2779,8 @@ final class AppModel {
                 break
             }
             if frames.isEmpty {
-                if !gpsTags.isEmpty, let db = databases[footage.warehouseID] {
-                    try? db.addTags(gpsTags, to: [footage.id])
+                if !gpsTags.isEmpty, databases[footage.warehouseID] != nil {
+                    try? addPlaceTags(gpsTags, to: footage)
                     tagged += 1
                     lastResult = AITaggingProgressCopy.succeeded(footage.filename, provider: nil)
                 } else {
@@ -2403,27 +2819,8 @@ final class AppModel {
                         )
                     }
                 )
-                let warehouseCustoms = warehouse.footage.flatMap(\.tags).filter(\.isCustom).map(\.value)
-                let userCustomKeys = Set(
-                    warehouse.footage.flatMap(\.tags)
-                        .filter { $0.isCustom && $0.source == "user" }
-                        .map { KeywordGlossary.lookupKey($0.value) }
-                        .filter { !$0.isEmpty }
-                )
-                let pathTags = PathTagMatcher.assignments(
-                    relativePath: footage.relativePath,
-                    catalog: catalog,
-                    customValues: PathTagMatcher.inheritableCustoms(
-                        warehouseCustoms,
-                        relativePath: footage.relativePath,
-                        userCustomKeys: userCustomKeys
-                    ),
-                    blockedCustomKeys: blockedCustomKeys
-                )
-                let staleFolderTags = PathTagMatcher.staleFolderNameTags(
-                    footage.tags,
-                    relativePath: footage.relativePath,
-                    userCustomKeys: userCustomKeys
+                let (pathTags, staleFolderTags) = pathTags(
+                    for: footage, in: warehouse, blockedCustomKeys: blockedCustomKeys
                 )
                 let aiTags = AITagSuggester.assignments(
                     from: payload,
@@ -2440,32 +2837,15 @@ final class AppModel {
                         vision: vision
                     )
                 )
-                let existingByKey = Dictionary(
-                    footage.tags.map { ($0.identityKey, $0) },
-                    uniquingKeysWith: { TagAssignment.sourceRank($0.source) <= TagAssignment.sourceRank($1.source) ? $0 : $1 }
-                )
-                let written = expanded.filter { tag in
-                    guard let current = existingByKey[tag.identityKey] else { return true }
-                    return TagAssignment.sourceRank(tag.source) <= TagAssignment.sourceRank(current.source)
-                }
                 if let db = databases[footage.warehouseID] {
-                    if pendingAIReplacedTags[footage.id] == nil {
-                        pendingAIReplacedTags[footage.id] = footage.tags.filter { $0.source == "ai" }
-                    }
-                    if pendingAIBeforeKeys[footage.id] == nil {
-                        pendingAIBeforeKeys[footage.id] = Set(footage.tags.map(\.identityKey))
-                    }
-                    try db.removeTags(source: "ai", from: [footage.id])
-                    if !staleFolderTags.isEmpty {
-                        try db.removeTags(staleFolderTags, from: [footage.id])
-                    }
-                    if !written.isEmpty {
-                        try db.addTags(written, to: [footage.id])
-                        let gpsKeys = Set(gpsTags.map(\.identityKey))
-                        pendingAINovelTags[footage.id, default: []].append(
-                            contentsOf: written.filter { !gpsKeys.contains($0.identityKey) }
-                        )
-                    }
+                    let before = Set(footage.tags.filter { $0.source != "ai" }.map(\.identityKey))
+                    // Not part of the batch: a place name looked up from GPS stays when the pass is cancelled.
+                    try addPlaceTags(gpsTags, to: footage)
+                    try db.applyAIResult(expanded, removing: staleFolderTags, to: footage.id, batch: batch)
+                    pendingAIBeforeKeys[footage.id] = Set(footage.tags.map(\.identityKey))
+                    let gpsKeys = Set(gpsTags.map(\.identityKey))
+                    let novel = expanded.filter { !before.contains($0.identityKey) && !gpsKeys.contains($0.identityKey) }
+                    if !novel.isEmpty { pendingAINovelTags[footage.id] = novel }
                 }
                 tagged += 1
                 lastResult = AITaggingProgressCopy.succeeded(footage.filename, provider: provider)
@@ -2474,9 +2854,14 @@ final class AppModel {
                     stopped = true
                     break
                 }
-                if !gpsTags.isEmpty, let db = databases[footage.warehouseID] {
-                    try? db.addTags(gpsTags, to: [footage.id])
+                if case LocalModelsError.diskMissing = error {
+                    // Every other file would fail the same way.
+                    stopped = true
+                    lastResult = error.localizedDescription
+                    refreshLocalAIModels()
+                    break
                 }
+                try? addPlaceTags(gpsTags, to: footage)
                 failed += 1
                 lastError = error.localizedDescription
                 lastResult = AITaggingProgressCopy.failed(
@@ -2506,17 +2891,50 @@ final class AppModel {
         } else {
             pendingAINovelTags = [:]
             pendingAIBeforeKeys = [:]
-            pendingAIReplacedTags = [:]
+            pendingAIBatch = nil
         }
+    }
+
+    /// Leaves alone what the user already typed.
+    private func addPlaceTags(_ tags: [TagAssignment], to footage: Footage) throws {
+        let typed = Set(footage.tags.filter { $0.source == "user" }.map(\.identityKey))
+        try databases[footage.warehouseID]?.addTags(tags.filter { !typed.contains($0.identityKey) }, to: [footage.id])
+    }
+
+    /// Tags the folder names stand for, and earlier ones that no longer hold.
+    func pathTags(
+        for footage: Footage, in warehouse: WarehouseRuntime, blockedCustomKeys: Set<String>
+    ) -> (tags: [TagAssignment], stale: [TagAssignment]) {
+        let customs = warehouse.footage.flatMap(\.tags).filter(\.isCustom)
+        let userCustomKeys = Set(
+            customs.filter { $0.source == "user" }.map { KeywordGlossary.lookupKey($0.value) }.filter { !$0.isEmpty }
+        )
+        let tags = PathTagMatcher.assignments(
+            relativePath: footage.relativePath,
+            catalog: catalog,
+            customValues: PathTagMatcher.inheritableCustoms(
+                customs.map(\.value),
+                relativePath: footage.relativePath,
+                userCustomKeys: userCustomKeys
+            ),
+            blockedCustomKeys: blockedCustomKeys
+        )
+        let stale = PathTagMatcher.staleFolderNameTags(
+            footage.tags,
+            relativePath: footage.relativePath,
+            userCustomKeys: userCustomKeys
+        )
+        return (tags, stale)
     }
 
     func stopAITagging() {
         guard showsAIStopButton else { return }
         aiStopRequested = true
         aiTags.cancelInFlightSuggest()
+        clipTask?.cancel()
     }
 
-    private var shouldStopAITagging: Bool {
+    var shouldStopAITagging: Bool {
         aiStopRequested || Task.isCancelled
     }
 
@@ -2525,31 +2943,19 @@ final class AppModel {
         pendingAIConfirmation = false
         pendingAINovelTags = [:]
         pendingAIBeforeKeys = [:]
-        pendingAIReplacedTags = [:]
+        pendingAIBatch = nil
         statusMessage = ""
     }
 
     func cancelAITagging() {
         guard pendingAIConfirmation else { return }
-        let replaced = pendingAIReplacedTags
-        let novel = pendingAINovelTags
-        let before = pendingAIBeforeKeys
+        let batch = pendingAIBatch
         pendingAIConfirmation = false
         pendingAINovelTags = [:]
         pendingAIBeforeKeys = [:]
-        pendingAIReplacedTags = [:]
-        for (id, previous) in replaced {
-            guard let db = database(forFootage: id) else { continue }
-            try? db.removeTags(source: "ai", from: [id])
-            if !previous.isEmpty {
-                try? db.addTags(previous, to: [id])
-            }
-            let newPath = (novel[id] ?? []).filter { tag in
-                tag.source == "path" && !(before[id] ?? []).contains(tag.identityKey)
-            }
-            if !newPath.isEmpty {
-                try? db.removeTags(newPath, from: [id])
-            }
+        pendingAIBatch = nil
+        if let batch {
+            for db in databases.values { _ = try? db.undoAIBatch(batch.id) }
         }
         reloadFootage()
         showTemporaryStatus(String(localized: "ai.cancelled"))
@@ -2608,14 +3014,14 @@ final class AppModel {
         persistPreference()
     }
 
-    private func resolvedPlace(stored: MediaMetadataSnapshot, live: MediaMetadataSnapshot) async -> String? {
+    func resolvedPlace(stored: MediaMetadataSnapshot, live: MediaMetadataSnapshot) async -> String? {
         let latitude = stored.latitude ?? live.latitude
         let longitude = stored.longitude ?? live.longitude
         guard let latitude, let longitude else { return nil }
         return await placeLookup.placeName(latitude: latitude, longitude: longitude)
     }
 
-    private func publishAIProgress(
+    func publishAIProgress(
         footage: Footage,
         index: Int,
         total: Int,
@@ -2648,7 +3054,7 @@ final class AppModel {
         examples: [AITaggingExample],
         onRoute: ((AIProvider) -> Void)? = nil
     ) async throws -> ([String: Any], AIProvider) {
-        var lastError: Error = AITagError.requestFailed("request_failed")
+        var lastError: Error = AITagError.requestFailed(String(localized: "ai.error.requestFailed"))
         for route in routes {
             onRoute?(route.provider)
             do {
@@ -2665,6 +3071,10 @@ final class AppModel {
                 return (payload, route.provider)
             } catch {
                 if AITaggingStop.isCancellation(error) {
+                    throw error
+                }
+                // The models disk was unplugged: say so, rather than quietly sending frames to the cloud.
+                if case LocalModelsError.diskMissing = error {
                     throw error
                 }
                 lastError = error
@@ -2688,7 +3098,7 @@ final class AppModel {
         }
     }
 
-    private func expandTags(_ tags: [TagAssignment], includeEnglishKeywords: Bool) -> [TagAssignment] {
+    func expandTags(_ tags: [TagAssignment], includeEnglishKeywords: Bool) -> [TagAssignment] {
         StockKeywordExpander.expand(
             tags,
             catalog: catalog,
@@ -2979,21 +3389,16 @@ final class AppModel {
         if let hash {
             var snap = footage.snapshot()
             snap.contentHash = hash
-            snap.phash = analysis.phash
-            snap.duration = analysis.duration ?? footage.duration
-            snap.width = analysis.width ?? footage.width
-            snap.height = analysis.height ?? footage.height
-            snap.needsReanalysis = false
-            try? db.update(snap)
-        } else {
-            try? db.updateAnalysis(
-                id: footage.id,
-                phash: analysis.phash,
-                duration: analysis.duration,
-                width: analysis.width,
-                height: analysis.height
-            )
+            // Not the tags and notes: they may have been edited while this was reading the file.
+            try? db.updateFile(snap)
         }
+        try? db.updateAnalysis(
+            id: footage.id,
+            phash: analysis.phash,
+            duration: analysis.duration ?? footage.duration,
+            width: analysis.width ?? footage.width,
+            height: analysis.height ?? footage.height
+        )
         if var latest = self.footage(id: footage.id) {
             latest.contentHash = hash ?? latest.contentHash
             latest.phash = analysis.phash ?? latest.phash
@@ -3405,7 +3810,7 @@ final class AppModel {
         showTemporaryStatus(String(localized: "status.switchInputSource"))
     }
 
-    private func showTemporaryStatus(_ message: String, seconds: Double = 10) {
+    func showTemporaryStatus(_ message: String, seconds: Double = 10) {
         statusMessage = message
         let token = UUID()
         statusHintToken = token
@@ -3957,7 +4362,7 @@ final class AppModel {
         let skipImplausible = preference.ai.skipImplausibleCaptureDates
         var submitted = 0
         var completed = 0
-        try await withThrowingTaskGroup(of: (Int, UUID, String, MediaMetadataSnapshot).self) { group in
+        try await withThrowingTaskGroup(of: (Int, MediaMetadataSnapshot).self) { group in
             func submitMore() {
                 while submitted < pending.count, submitted - completed < ThumbnailService.analyzeConcurrency,
                       !ejectAbortFlags.contains(warehouseID) {
@@ -3965,28 +4370,30 @@ final class AppModel {
                     let record = pending[index]
                     submitted += 1
                     let source = root.appendingPathComponent(record.relativePath)
-                    let stored = record.captureMetadata
-                    let replaceTime = record.needsReanalysis || (
-                        stored.capturedAt == nil && (stored.capturedAtLocal == nil || stored.capturedAtLocal?.isEmpty == true)
-                    )
                     group.addTask {
                         let live = await MediaMetadata.read(url: source, skipImplausibleHeader: skipImplausible)
-                        return (index, record.id, record.relativePath, stored.merging(live: live, replaceTime: replaceTime))
+                        return (index, live)
                     }
                 }
             }
 
             submitMore()
-            for try await (index, id, path, capture) in group {
+            for try await (index, live) in group {
                 try throwIfEjecting(warehouseID)
-                try db.updateCaptureMetadata(id: id, capture: capture)
+                let record = pending[index]
+                // The scan's copy is old by now; a place the user gave meanwhile has to stay.
+                let stored = footage(id: record.id)?.captureMetadata ?? record.captureMetadata
+                let replaceTime = record.needsReanalysis || (
+                    stored.capturedAt == nil && (stored.capturedAtLocal == nil || stored.capturedAtLocal?.isEmpty == true)
+                )
+                try db.updateCaptureMetadata(id: record.id, capture: stored.merging(live: live, replaceTime: replaceTime))
                 completed += 1
                 publishProgress(
                     ScanProgress(
                         warehouseName: warehouseName,
                         warehouseID: warehouseID,
                         phase: .analyzing,
-                        currentFile: path,
+                        currentFile: record.relativePath,
                         completed: completed,
                         total: pending.count
                     ),
@@ -4040,9 +4447,33 @@ final class AppModel {
                 declinedRetouchIDs: existing?.declinedRetouchIDs ?? RetouchStore.load(root: item.url)
             )
         }
+        refreshLatestAIBatch()
         rebuildVisibleResults()
         // 重掃讀回新的拍攝時間／GPS 後，看著行程的話地標要跟著更新。
         refreshItineraryMapSnapshot()
+    }
+
+    private func refreshLatestAIBatch() {
+        let online = Set(warehouses.filter(\.isOnline).map(\.id))
+        let batches = databases.filter { online.contains($0.key) }.values.compactMap { try? $0.latestAIBatch() }
+        guard var latest = batches.max(by: { $0.createdAt < $1.createdAt }) else {
+            latestAIBatch = nil
+            return
+        }
+        // One run can span warehouses.
+        latest.itemCount = batches.filter { $0.id == latest.id }.reduce(0) { $0 + $1.itemCount }
+        latestAIBatch = latest
+    }
+
+    /// Shows one item's new tags and description without reading every warehouse again.
+    func showAIResult(for id: UUID) {
+        guard let index = warehouses.firstIndex(where: { $0.footageByID[id] != nil }),
+              let position = warehouses[index].footage.firstIndex(where: { $0.id == id }),
+              let stored = try? databases[warehouses[index].id]?.aiState(of: id)
+        else { return }
+        warehouses[index].footage[position].tags = stored.tags
+        warehouses[index].footage[position].aiDescription = stored.description
+        warehouses[index].footageByID[id] = warehouses[index].footage[position]
     }
 
     private func rebuildVisibleResults() {
@@ -4106,7 +4537,11 @@ final class AppModel {
 
     private func openDatabase(for item: WarehousePreference) throws -> WarehouseDatabase {
         if ejectingWarehouseIDs.contains(item.id) || manuallyEjected[item.id] != nil { throw WarehouseDBError.closed }
-        if let existing = databases[item.id], !existing.isClosed { return existing }
+        if let existing = databases[item.id], !existing.isClosed {
+            guard existing.hasMoved else { return existing }
+            // Another folder is there now. With none, opening would make one.
+            guard store.isOnline(item) else { throw WarehouseDBError.missing(item.path) }
+        }
         let db = try WarehouseDatabase(rootURL: item.url, warehouseID: item.id)
         databases[item.id] = db
         return db

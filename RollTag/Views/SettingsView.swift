@@ -19,6 +19,8 @@ struct SettingsView: View {
                 .tabItem { Label(String(localized: "settings.ai"), systemImage: "key") }
             shortcutsPane
                 .tabItem { Label(String(localized: "settings.shortcuts"), systemImage: "keyboard") }
+            MCPSettingsView(model: model)
+                .tabItem { Label(String(localized: "settings.mcp"), systemImage: "point.3.connected.trianglepath.dotted") }
         }
         .padding(20)
         .frame(minWidth: 760, minHeight: 620)
@@ -454,6 +456,7 @@ struct SettingsView: View {
                         }
                         localAISchemeRow(scheme)
                     }
+                    .disabled(model.isAITagging)
                 }
                 .padding(.horizontal, 10)
                 .background(
@@ -466,8 +469,45 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+
+            retiredModels
+            LocalModelsFolderRow(model: model)
         }
         .padding(.vertical, 4)
+        .onAppear { model.refreshLocalAIModels() }
+    }
+
+    /// Files of models RollTag no longer uses, for as long as they are there.
+    @ViewBuilder
+    private var retiredModels: some View {
+        ForEach(LocalAIScheme.retired.filter { model.localAIModels.isInstalled($0) }) { scheme in
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(scheme.title)
+                        .font(.body.weight(.medium))
+                    Text(scheme.detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Text(model.localAIModels.sizeString(for: scheme))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                deleteModelButton(scheme)
+            }
+            .padding(.horizontal, 10)
+        }
+    }
+
+    private func deleteModelButton(_ scheme: LocalAIScheme) -> some View {
+        Button(String(localized: "settings.ai.local.deleteButton")) {
+            model.deleteLocalAIModel(scheme)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.red)
+        .font(.caption)
+        .disabled(model.activeModelsMove != nil || model.isAITagging)
     }
 
     private func localAISchemeRow(_ scheme: LocalAIScheme) -> some View {
@@ -515,7 +555,7 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-        case .florence2Base, .ramPlus:
+        case .qwen4B, .qwen2B, .florence2Base, .ramPlus:
             if model.isLocalAIModelDownloading(scheme) {
                 HStack(spacing: 8) {
                     ProgressView(value: model.localAIDownloadProgress[scheme] ?? 0)
@@ -529,21 +569,39 @@ struct SettingsView: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
-            } else if LocalAIStore.isInstalled(scheme: scheme) {
+            } else if let disk = model.localAIModels.location.missingDisk {
+                Label(
+                    String(format: String(localized: "settings.ai.local.diskMissing"), locale: .current, disk),
+                    systemImage: "externaldrive.badge.xmark"
+                )
+                .font(.caption)
+                .foregroundStyle(.orange)
+            } else if model.localAIModels.isInstalled(scheme) {
                 HStack(spacing: 8) {
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(.green)
-                        Text(String(format: String(localized: "settings.ai.local.ready"), LocalAIStore.displaySizeString(for: scheme)))
+                        Text(String(format: String(localized: "settings.ai.local.ready"), model.localAIModels.sizeString(for: scheme)))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Button(String(localized: "settings.ai.local.deleteButton")) {
-                        model.deleteLocalAIModel(scheme)
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.red)
+                    deleteModelButton(scheme)
+                }
+            } else if let bytes = model.localAIModels.unfinishedBytes[scheme] {
+                HStack(spacing: 8) {
+                    Text(String(
+                        format: String(localized: "settings.ai.local.unfinished"), locale: .current,
+                        LocalAIStore.formatted(bytes: bytes), LocalAIStore.modelSizeString(for: scheme)
+                    ))
                     .font(.caption)
+                    .foregroundStyle(.secondary)
+                    Button(String(localized: "settings.ai.local.resumeButton")) {
+                        model.downloadLocalAIModel(scheme)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .disabled(model.activeModelsMove != nil)
+                    deleteModelButton(scheme)
                 }
             } else {
                 HStack(spacing: 8) {
@@ -555,6 +613,7 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                    .disabled(model.activeModelsMove != nil)
                 }
             }
         }
